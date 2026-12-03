@@ -497,11 +497,16 @@ safe" note, and stored as a `git diff` snapshot.
 
 ```bash
 # Capture your change as a re-appliable patch, scoped to just what you touched.
-git -C ~/tt-metal diff models/tt_transformers > my_project/patches/tt_transformers.diff
+# tt-metal v0.82.0 and later keep this code in models/ttt_compat. Before v0.82.0 it was
+# models/tt_transformers, which is now an import shim with no files to diff.
+git -C ~/tt-metal diff models/ttt_compat > my_project/patches/ttt_compat.diff
 
 # Re-apply after pulling a new tt-metal.
-git -C ~/tt-metal apply my_project/patches/tt_transformers.diff
+git -C ~/tt-metal apply my_project/patches/ttt_compat.diff
 ```
+
+A patch captured against `models/tt_transformers` does not apply to a v0.82.0 tree,
+because the files moved. Re-capture it against `models/ttt_compat`.
 
 **Upgrade-safety:** a tracked diff *tells you* when it stops applying cleanly —
 that conflict is your signal that upstream moved, which is exactly the loud

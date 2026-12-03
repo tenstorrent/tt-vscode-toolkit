@@ -417,31 +417,16 @@ We welcome contributions! Here's how to get involved:
 
 ## Release Information
 
-### Latest Release: v0.1.18 (2026-07-13)
+### Latest Release: v0.1.47 (2026-12-03)
 
 **Highlights:**
-- 🐛 **PRD-246 first-inference flow fixes (from QB2 testing)** — fixed the broken "Step 3: Download the Model" skip link, consolidated the scattered Hugging Face auth flow into one sequence, marked the device-reset check optional, dropped the redundant `tt-smi` step from the installer lesson, and simplified the "Test TT-Metalium" button (with a QB2/Podman caveat)
-- ✅ **Regression test for the docs-site command parser (issue #42)** — extracted the parser into a pure module and added tests that lock in the function-boundary guard so a keyless file-opener can never again inherit the next command's template
-- 🧹 **PR #43 follow-up** — `train_nano_from_scratch.py` docstring example now matches the `~/tt-metal` code default
+- ⚡ **Direct API templates sample greedy decoding on the device again** — on a Blackhole p300c with Llama-3.2-1B-Instruct and tracing off, device sampling ran at 84 tok/s against 62 tok/s on the host, with identical tokens. Requests with `temperature` above 0 still sample on the host. `scripts/bench-direct-sampling.py` reproduces the comparison.
 
-### Previous Release: v0.1.17 (2026-07-10)
+### Previous Release: v0.1.46 (2026-12-03)
 
 **Highlights:**
-- 🔧 **PR #43 review fixes** — robust `ttml` `.pth` wiring (venv-safe site-packages + `build_Release` path), export-aware docs-site command parser, `~/tt-metal` default in the from-scratch scaffold, and doc/version alignment
-- 🐛 **Fixed issue #42** — CS-Fundamentals no longer renders a stray game-of-life command under "Open Kernel Source"; the docs-site generator's command parser was crossing function boundaries and dropping digit-keyed commands (both fixed; nine commands now resolve correctly)
-
-**Plus the v0.1.10–v0.1.14 training-track hardening pass:**
-- 🎯 **Honest 80M-from-scratch reality folded into `ct8`** — an ~80M `nanollama3` trains from scratch across four QB2 chips in ~2.4 h to the structure-and-vocabulary tier; coherence is **data-bound** (100M tokens plateaus at eval loss ~1.4; Mini-LLM used 361M), not a hardware limit
-- 🔧 **TT-QuietBox<sup>®</sup> 2 topology corrected everywhere** — a QB2 is a `P300_X2` ring mesh (four Blackhole<sup>®</sup> chips, 2×2), not four independent chips, across `ct1`/`ct8`/`tt-xla-jax`
-- 📣 **Build prerequisite now stated upfront** — `build-tt-metal`, `ct1`, and `lfs-00` all warn early that training needs a recent `tt-metal` built from source **with `tt-train` enabled** (verified v0.73), so nobody discovers it four labs in
-- 📌 **Version floors aligned to the verified reality** — `ct4`/`ct8` raised to `minTTMetalVersion: v0.73.1` in both markdown and the registry
-- 🩹 **`ct8` troubleshooting enriched** with real four-chip-run gotchas (fabric/MGD timeout, device contention, DDP checkpoint-save, broken auto-resume, decoder looping)
-
-### Earlier: v0.1.9 (2026-07-09)
-
-**Highlights:**
-- ✅ **ct5 (Multi-Device Training) flipped to `validated`** — multi-chip `tt-train` DDP verified working on a TT-QuietBox<sup>®</sup> 2, with near-linear scaling to 4 Blackhole<sup>®</sup> chips (1.95× at 2 chips, 3.98× at 4 chips)
-- 🧩 **The mesh graph descriptor (MGD) fix documented** — the fabric-router-sync failure that blocked 2-/4-chip DDP was a missing MGD, not a hardware fault; the lesson now shows the exact `TT_MESH_GRAPH_DESC_PATH` fix for both chip counts
+- 🐛 **`tt-chat.py` and `tt-api-server.py` run on tt-metal v0.83.0** — they find the demo under `models/ttt_compat/` and ask for `HF_MODEL`, which tt-metal's demo requires. They previously stopped with "Not running from tt-metal directory" and asked for `LLAMA_DIR`, which the demo never reads.
+- ✅ **Hardware-free tests** in `test/python/` for the Direct API template helpers and for both scripts. Each test was seen to fail on the code it replaces.
 
 **See [CHANGELOG.md](CHANGELOG.md) for complete version history.**
 
