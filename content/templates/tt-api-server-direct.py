@@ -52,6 +52,7 @@ import torch
 import ttnn
 from loguru import logger
 
+import inspect
 from importlib.util import find_spec
 
 # tt-metal PR #62523 (2026-10-30) renamed models.tt_transformers to models.ttt_compat.
@@ -86,23 +87,92 @@ MODEL = None
 PAGE_TABLE = None
 TT_KV_CACHE = None
 MESH_DEVICE = None
+FABRIC_ENABLED = False
 MAX_GENERATED_TOKENS = 128
 
+
+
+def decode_step(generator, out_tok, current_pos, page_table, kv_cache):
+    """Run one decode step on the device and return the logits on the host.
+
+    The Generator API changed in tt-metal v0.67.0 (PR #37447):
+
+    * v0.66 and earlier: ``decode_forward_text`` is the text path and ``decode_forward``
+      is the Llama-vision wrapper, so calling ``decode_forward`` with text tokens fails.
+    * v0.67 and later: ``decode_forward`` is the text path and returns
+      ``(logits, log_probs)``. Later releases (PR #51646) added the ``reload_*`` flags,
+      which are required when ``enable_trace=False``.
+
+    We pick the call from what the installed Generator offers, so one template works
+    on both sides of the change. Sampling stays on the host in both branches.
+    """
+    if hasattr(generator, "decode_forward_text"):
+        # tt-metal v0.66 and earlier
+        return generator.decode_forward_text(
+            out_tok,
+            current_pos,
+            enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
+            page_table=page_table,
+            kv_cache=[kv_cache],  # Generator expects a list of kv_caches
+            sampling_params=None,  # Sample on host
+        )
+
+    kwargs = dict(
+        enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
+        page_table=page_table,
+        kv_cache=[kv_cache],  # Generator expects a list of kv_caches
+        sampling_params=None,  # Sample on host
+    )
+    # Pass the reload_* flags only where this release's signature has them.
+    accepted = inspect.signature(generator.decode_forward).parameters
+    for flag, value in (
+        ("reload_inputs", True),  # Required when enable_trace=False
+        ("reload_page_table", False),
+        ("reload_sampling_params", False),
+        ("reset_sampling_state", False),
+    ):
+        if flag in accepted:
+            kwargs[flag] = value
+    logits, _ = generator.decode_forward(out_tok, current_pos, **kwargs)
+    return logits
+
+
+def open_mesh():
+    """Open a mesh over every visible chip, with fabric enabled when there is more than one.
+
+    On tt-metal v0.83 the collective ops used by multi-chip prefill and decode throw
+    ``Unsupported fabric config`` unless a fabric is configured before the mesh opens.
+    FABRIC_1D matches what tt-metal's own ttt_compat tests use. A single chip needs none.
+    Returns ``(mesh_device, fabric_enabled)``; pass both to ``close_mesh``.
+    """
+    num_devices = len(ttnn.get_device_ids())
+    fabric_enabled = num_devices > 1 and hasattr(ttnn, "set_fabric_config")
+    if fabric_enabled:
+        ttnn.set_fabric_config(ttnn.FabricConfig.FABRIC_1D)
+    mesh_device = ttnn.open_mesh_device(
+        ttnn.MeshShape(1, num_devices),
+        dispatch_core_config=ttnn.DispatchCoreConfig(ttnn.DispatchCoreType.WORKER),
+    )
+    return mesh_device, fabric_enabled
+
+
+def close_mesh(mesh_device, fabric_enabled):
+    """Close the mesh, then turn fabric back off if open_mesh turned it on."""
+    ttnn.close_mesh_device(mesh_device)
+    if fabric_enabled:
+        ttnn.set_fabric_config(ttnn.FabricConfig.DISABLED)
 
 def initialize_model():
     """
     Initialize the model and generator.
     This is called once when the server starts.
     """
-    global GENERATOR, MODEL_ARGS, MODEL, PAGE_TABLE, TT_KV_CACHE, MESH_DEVICE, MAX_GENERATED_TOKENS
+    global GENERATOR, MODEL_ARGS, MODEL, PAGE_TABLE, TT_KV_CACHE, MESH_DEVICE, FABRIC_ENABLED, MAX_GENERATED_TOKENS
 
     print("📥 Initializing Tenstorrent mesh device...")
 
     # Get mesh device
-    MESH_DEVICE = ttnn.open_mesh_device(
-        ttnn.MeshShape(1, len(ttnn.get_device_ids())),
-        dispatch_core_config=ttnn.DispatchCoreConfig(ttnn.DispatchCoreType.WORKER),
-    )
+    MESH_DEVICE, FABRIC_ENABLED = open_mesh()
 
     print("📥 Loading model into memory...")
 
@@ -175,21 +245,8 @@ def generate_response(prompt, max_tokens=128, temperature=0.0):
     tokens_generated = 0
 
     for iteration in range(max_tokens):
-        # Generate next token
-        # decode_forward was decode_forward_text before tt-metal PR #37447 (v0.67.0).
-        # It returns (logits, log_probs); PR #51646 made the reload_* flags required.
-        logits, _ = GENERATOR.decode_forward(
-            out_tok,
-            current_pos,
-            enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
-            page_table=PAGE_TABLE,
-            kv_cache=[TT_KV_CACHE],  # Generator expects a list of kv_caches
-            sampling_params=None,  # Sample on host below
-            reload_inputs=True,  # Required when enable_trace=False
-            reload_page_table=False,
-            reload_sampling_params=False,
-            reset_sampling_state=False,
-        )
+        # Generate next token (see decode_step for the tt-metal version handling)
+        logits = decode_step(GENERATOR, out_tok, current_pos, PAGE_TABLE, TT_KV_CACHE)
 
         # Sample
         _, out_tok = sample_host(logits, temperature=temperature, top_p=0.9, on_host=True)
@@ -345,7 +402,7 @@ def main():
     finally:
         # Cleanup
         if MESH_DEVICE is not None:
-            ttnn.close_mesh_device(MESH_DEVICE)
+            close_mesh(MESH_DEVICE, FABRIC_ENABLED)
 
 
 if __name__ == "__main__":
