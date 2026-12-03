@@ -9,7 +9,7 @@ Note: This approach reloads the model for each query. For production use,
 you'd want to use the Generator API directly to keep the model loaded.
 
 Usage:
-    export LLAMA_DIR="~/models/Llama-3.1-8B-Instruct/original"
+    export HF_MODEL="meta-llama/Llama-3.1-8B-Instruct"
     export PYTHONPATH=~/tt-metal
     cd ~/tt-metal
     python3 ~/tt-chat.py
@@ -22,14 +22,30 @@ import json
 import tempfile
 from pathlib import Path
 
+# The tt_transformers demo moved to models/ttt_compat; the v0.82.0 and v0.83.0 trees have it there.
+# models/tt_transformers/ is now only an import shim, so a filesystem path must use the
+# new name when it exists. Older tt-metal has only the old directory.
+DEMO_CANDIDATES = (
+    'models/ttt_compat/demo/simple_text_demo.py',
+    'models/tt_transformers/demo/simple_text_demo.py',
+)
+
+
+def find_demo():
+    """Return the path of simple_text_demo.py in the current tt-metal checkout, or None."""
+    return next((p for p in DEMO_CANDIDATES if os.path.exists(p)), None)
+
+
 def check_environment():
     """Check that required environment variables are set"""
-    llama_dir = os.environ.get('LLAMA_DIR')
+    hf_model = os.environ.get('HF_MODEL')
     pythonpath = os.environ.get('PYTHONPATH')
 
-    if not llama_dir:
-        print("❌ LLAMA_DIR environment variable not set")
-        print('   Run: export LLAMA_DIR="~/models/Llama-3.1-8B-Instruct/original"')
+    # tt-metal's demo reads HF_MODEL and ignores LLAMA_DIR; without HF_MODEL it stops
+    # with "Please set HF_MODEL to a HuggingFace name".
+    if not hf_model:
+        print("❌ HF_MODEL environment variable not set")
+        print('   Run: export HF_MODEL="meta-llama/Llama-3.1-8B-Instruct"')
         return False
 
     if not pythonpath:
@@ -38,7 +54,7 @@ def check_environment():
         return False
 
     # Check if we're in the tt-metal directory
-    if not os.path.exists('models/tt_transformers/demo/simple_text_demo.py'):
+    if find_demo() is None:
         print("❌ Not running from tt-metal directory")
         print('   Run: cd ~/tt-metal')
         return False
@@ -53,7 +69,7 @@ def create_prompt_json(prompt: str, temp_dir: Path) -> Path:
     prompt_file = temp_dir / "custom_prompt.json"
 
     # Format: list of objects with "prompt" key
-    # This matches the format in models/tt_transformers/demo/sample_prompts/*.json
+    # This matches the format in the demo's sample_prompts/*.json
     prompt_data = [{"prompt": prompt}]
 
     with open(prompt_file, 'w') as f:
@@ -76,7 +92,7 @@ def run_inference(prompt: str) -> bool:
 
         cmd = [
             'pytest',
-            'models/tt_transformers/demo/simple_text_demo.py',
+            find_demo(),
             '-k', 'performance-batch-1',  # Use batch-1 configuration
             '--input_prompts', str(prompt_file),
             '--max_seq_len', '1024',

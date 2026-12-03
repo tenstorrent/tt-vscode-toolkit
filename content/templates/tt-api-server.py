@@ -6,7 +6,7 @@ This script provides a simple Flask-based REST API that wraps the tt-metal demo.
 For production use, you'd want to load the model once and keep it in memory.
 
 Usage:
-    export LLAMA_DIR="~/models/Llama-3.1-8B-Instruct/original"
+    export HF_MODEL="meta-llama/Llama-3.1-8B-Instruct"
     export PYTHONPATH=~/tt-metal
     cd ~/tt-metal
     python3 ~/tt-api-server.py --port 8080
@@ -28,13 +28,29 @@ except ImportError:
     print("❌ Flask not installed. Please run: pip install flask")
     sys.exit(1)
 
+# The tt_transformers demo moved to models/ttt_compat; the v0.82.0 and v0.83.0 trees have it there.
+# models/tt_transformers/ is now only an import shim, so a filesystem path must use the
+# new name when it exists. Older tt-metal has only the old directory.
+DEMO_CANDIDATES = (
+    'models/ttt_compat/demo/simple_text_demo.py',
+    'models/tt_transformers/demo/simple_text_demo.py',
+)
+
+
+def find_demo():
+    """Return the path of simple_text_demo.py in the current tt-metal checkout, or None."""
+    return next((p for p in DEMO_CANDIDATES if os.path.exists(p)), None)
+
+
 # Check environment
-llama_dir = os.environ.get('LLAMA_DIR')
+hf_model = os.environ.get('HF_MODEL')
 pythonpath = os.environ.get('PYTHONPATH')
 
-if not llama_dir:
-    print("❌ LLAMA_DIR not set")
-    print('   Run: export LLAMA_DIR="~/models/Llama-3.1-8B-Instruct/original"')
+# tt-metal's demo reads HF_MODEL and ignores LLAMA_DIR; without HF_MODEL it stops
+# with "Please set HF_MODEL to a HuggingFace name".
+if not hf_model:
+    print("❌ HF_MODEL not set")
+    print('   Run: export HF_MODEL="meta-llama/Llama-3.1-8B-Instruct"')
     sys.exit(1)
 
 if not pythonpath:
@@ -43,7 +59,7 @@ if not pythonpath:
     sys.exit(1)
 
 # Check if we're in the tt-metal directory
-if not os.path.exists('models/tt_transformers/demo/simple_text_demo.py'):
+if find_demo() is None:
     print("❌ Not running from tt-metal directory")
     print('   Run: cd ~/tt-metal')
     sys.exit(1)
@@ -59,7 +75,7 @@ def create_prompt_json(prompt: str, temp_dir: Path) -> Path:
     prompt_file = temp_dir / "custom_prompt.json"
 
     # Format: list of objects with "prompt" key
-    # This matches the format in models/tt_transformers/demo/sample_prompts/*.json
+    # This matches the format in the demo's sample_prompts/*.json
     prompt_data = [{"prompt": prompt}]
 
     with open(prompt_file, 'w') as f:
@@ -87,7 +103,7 @@ def run_inference_demo(prompt: str):
 
         cmd = [
             'pytest',
-            'models/tt_transformers/demo/simple_text_demo.py',
+            find_demo(),
             '-k', 'performance-batch-1',
             '--input_prompts', str(prompt_file),
             '--max_seq_len', '1024',
@@ -122,7 +138,7 @@ def health():
     return jsonify({
         "status": "healthy",
         "note": "Server is running. Send POST /chat with custom prompts.",
-        "llama_dir": os.environ.get('LLAMA_DIR'),
+        "hf_model": os.environ.get('HF_MODEL'),
     })
 
 @app.route('/chat', methods=['POST'])
@@ -198,9 +214,9 @@ def main():
 
     print("\n🌐 Llama API Server on Tenstorrent Hardware")
     print("=" * 50)
-    print(f"✓ LLAMA_DIR: {llama_dir}")
+    print(f"✓ HF_MODEL: {hf_model}")
     print(f"✓ PYTHONPATH: {pythonpath}")
-    print(f"✓ Demo script: models/tt_transformers/demo/simple_text_demo.py")
+    print(f"✓ Demo script: {find_demo()}")
     print(f"\n🚀 Starting server on http://{args.host}:{args.port}")
     print("\nAvailable endpoints:")
     print(f"  • GET  http://{args.host}:{args.port}/health")

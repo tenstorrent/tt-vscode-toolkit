@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.46] - 2026-12-03
+
+### Fixed
+
+- **`tt-chat.py` and `tt-api-server.py`** find the tt-metal demo under `models/ttt_compat/demo/`
+  (v0.82.0 and later) and fall back to `models/tt_transformers/demo/` on older checkouts.
+  On v0.83.0 both scripts stopped with "Not running from tt-metal directory" in a correct
+  checkout, because `models/tt_transformers/` now holds only an import shim.
+- **`tt-chat.py` and `tt-api-server.py`** ask for `HF_MODEL` instead of `LLAMA_DIR`. tt-metal's
+  demo reads `HF_MODEL` and never reads `LLAMA_DIR` (checked on v0.66 and v0.83.0), so a user who
+  followed the old message got an assertion from the demo. `/health` now reports `hf_model`.
+
+### Added
+
+- `test/python/test_direct_templates.py` now also covers both scripts: demo lookup order, the
+  `HF_MODEL` message, and the v0.83.0 and older checkout layouts. It fails on the previous scripts.
+
+### Verified
+
+- Blackhole p300c, tt-metal v0.83.0, Llama-3.2-1B-Instruct: `tt-chat.py` printed "The capital
+  of France is Paris." (pytest: 1 passed). `tt-api-server.py` answered `POST /chat` with
+  `success: true` and 1 passed.
+- Known gap, not fixed here: the server's `output` field is the demo's stdout only. The demo
+  logs the answer to stderr, so the response does not contain the answer text.
+
 ## [0.1.45] - 2026-12-03
 
 ### Fixed
