@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.49] - 2026-12-03
+
+### Changed
+
+- **`bounty-program` lesson rewritten** against tt-metal v0.83.0. The lesson is still `status: draft`.
+  - The case study now matches GitHub. It said Phi-3 PR #22716 was merged. #22716 and the rebased #27289
+    were both closed without merging. The work reached `main` through #27508 (merged 2025-09-02, by a
+    Tenstorrent engineer, crediting the original author), and issue #19416 closed 2025-09-19.
+  - It listed Phi-4 as a current open bounty. The Phi-4 issue (#19418) is closed. The lesson now says
+    which bounties were open on 2026-12-03 (three, none a model bring-up) and shows the `gh` command to check.
+  - Invented code is gone: the RoPE and `model_config.py` snippets, a `compute_pcc` and `RMSNorm(device, ...)`
+    test, a `test_ci_dispatch.py` example, a teacher-forcing pseudocode loop, a made-up reviewer quote, and
+    sample performance numbers. In their place are the files PR #27508 changed, an excerpt from the real
+    `test_mlp.py`, the real `Phi3RotaryEmbedding.apply_scaling`, and the real commands.
+  - Paths use `models/ttt_compat/`. Four paths the old lesson cited exist under neither name in v0.83.0
+    (`requirements.txt`, `tests/test_accuracy.py`, `tests/test_perf.py`, `tt/llama_transformer.py`); the
+    references to `MODEL_ADD.md` and `-DENABLE_TRACY=ON` are also gone (the profiler is built by default).
+  - New content: the accuracy thresholds come from `models/model_targets.yaml`, and `--token_accuracy True`
+    raises a `ValueError` for a model with no entry there.
+  - The registry description changed to match.
+
+### Verified
+
+- All 22 repo paths the lesson cites exist in a v0.83.0 checkout, and all 13 external links return 200.
+- On a Blackhole p300c with tt-metal v0.83.0, `pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1"`
+  passed with Llama-3.2-1B-Instruct. `--token_accuracy True` failed with the missing-targets error the lesson describes.
+- Not run: any Phi-3 command on a device, and the module tests (`test_mlp.py` and others). The code
+  excerpts are copied from the v0.83.0 source, not executed by the lesson.
+- Not changed: the "Copy Bounty Workflow Checklist" text in `src/extension.ts` still mentions `tt_transformers`
+  as the framework name. It names no paths.
+
 ## [0.1.48] - 2026-12-03
 
 ### Fixed
