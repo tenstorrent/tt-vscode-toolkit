@@ -417,15 +417,18 @@ We welcome contributions! Here's how to get involved:
 
 ## Release Information
 
-### Latest Release: v0.1.49 (2026-12-03)
+### Latest Release: v0.1.50 (2026-12-03)
 
 **Highlights:**
-- 📚 **Bounty Program lesson rewritten against tt-metal v0.83.0** — the Phi-3 case study now matches what happened on GitHub (the contributor's PRs were closed and a maintainer's PR #27508 merged), and the code and commands come from the real `models/ttt_compat` tree. The lesson is still a draft.
+- ⚡ **Direct API templates sample greedy decoding on the device again** — on a Blackhole p300c with Llama-3.2-1B-Instruct and tracing off, device sampling ran at 84 tok/s against 62 tok/s on the host, with identical tokens.
+- 🔧 **The four chat and server templates run on tt-metal v0.83.0.** The Direct templates also work on v0.66 and earlier and enable fabric on multi-chip meshes. `tt-chat.py` and `tt-api-server.py` find the demo under `models/ttt_compat/` and ask for `HF_MODEL`.
+- 📚 **Bounty Program lesson rewritten against tt-metal v0.83.0** — the Phi-3 case study now matches GitHub (the contributor's PRs were closed and a maintainer's PR #27508 merged), and the code and commands come from the real `models/ttt_compat` tree.
+- ✅ **Hardware-free tests** in `test/python/` for all four templates.
 
-### Previous Release: v0.1.48 (2026-12-03)
+### Previous Release: v0.1.44 (2026-11-25)
 
 **Highlights:**
-- 🔧 **`ttt_compat` paths fixed in the monkeypatch and architecture lessons.** The monkeypatch example diffed `models/tt_transformers`, which is empty from tt-metal v0.82.0.
+- 🐛 **Direct API templates call `decode_forward`** — they crashed on the first prompt on tt-metal v0.67.0 and later because `decode_forward_text` no longer exists, and they import from `models.ttt_compat` on v0.82.0 and later.
 
 **See [CHANGELOG.md](CHANGELOG.md) for complete version history.**
 
