@@ -22,7 +22,7 @@ import unittest
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "content" / "templates"
 DIRECT = ["tt-chat-direct.py", "tt-api-server-direct.py"]
-HELPERS = ("decode_step", "open_mesh", "close_mesh")
+HELPERS = ("decode_step", "open_mesh", "close_mesh", "greedy_sampling_params", "as_token_column")
 
 
 def load_helpers(name, ttnn):
@@ -30,7 +30,7 @@ def load_helpers(name, ttnn):
     tree = ast.parse((TEMPLATES / name).read_text(), filename=name)
     wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in HELPERS]
     assert {n.name for n in wanted} == set(HELPERS), f"{name} is missing a helper"
-    scope = {"inspect": inspect, "ttnn": ttnn}
+    scope = {"inspect": inspect, "ttnn": ttnn, "SamplingParams": FakeSamplingParams}
     exec(compile(ast.Module(body=wanted, type_ignores=[]), name, "exec"), scope)
     return scope
 
@@ -39,6 +39,11 @@ def called_names(tree, func_name):
     """Names called inside the top-level function `func_name`."""
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == func_name)
     return {c.func.id for c in ast.walk(fn) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+
+
+class FakeSamplingParams:
+    def __init__(self, temperature, top_k, top_p):
+        self.temperature, self.top_k, self.top_p = temperature, top_k, top_p
 
 
 class FakeTtnn:
@@ -79,8 +84,8 @@ class OldGenerator:
     """tt-metal v0.66 and earlier: decode_forward is the vision wrapper."""
 
     def decode_forward_text(self, tokens, start_pos, enable_trace, page_table, kv_cache, sampling_params):
-        assert sampling_params is None and enable_trace is False and kv_cache == ["kv"]
-        return "old-logits"
+        assert enable_trace is False and kv_cache == ["kv"]
+        return "old-tokens" if sampling_params is not None else "old-logits"
 
     def decode_forward(self, start_pos, tokens, prefill_cross_attention_masks, *a, **k):
         raise TypeError("vision wrapper called with text arguments")
@@ -89,8 +94,9 @@ class OldGenerator:
 class MidGenerator:
     """tt-metal v0.67 era: decode_forward returns a tuple but has no reload_* flags."""
 
-    def decode_forward(self, tokens, start_pos, enable_trace=True, page_table=None, kv_cache=None, sampling_params=None):
-        return "mid-logits", None
+    def decode_forward(self, tokens, start_pos, enable_trace=True, page_table=None, kv_cache=None,
+                       sampling_params=None, prompt_tokens=None, output_tokens=None):
+        return ("mid-tokens" if sampling_params is not None else "mid-logits"), None
 
 
 class NewGenerator:
@@ -98,10 +104,17 @@ class NewGenerator:
 
     def decode_forward(self, tokens, start_pos, enable_trace=True, page_table=None, kv_cache=None,
                        sampling_params=None, *, reload_inputs, reload_page_table, reload_sampling_params,
-                       reset_sampling_state):
-        assert enable_trace is False and reload_inputs is True
-        assert (reload_page_table, reload_sampling_params, reset_sampling_state) == (False, False, False)
-        return "new-logits", "log-probs"
+                       reset_sampling_state, prompt_tokens=None, output_tokens=None):
+        assert enable_trace is False and reload_inputs is True and reload_page_table is False
+        on_device = sampling_params is not None
+        # Same values as tt-metal's simple_text_demo: the sampling state resets on the first step only.
+        assert reload_sampling_params is on_device
+        assert reset_sampling_state is (on_device and self.expect_first_step)
+        if on_device:
+            assert prompt_tokens == "prompt" and output_tokens == "tok"
+        return ("new-tokens" if on_device else "new-logits"), "log-probs"
+
+    expect_first_step = True
 
 
 class DirectTemplateTests(unittest.TestCase):
@@ -112,6 +125,33 @@ class DirectTemplateTests(unittest.TestCase):
             for cls, expected in cases:
                 with self.subTest(template=name, generator=cls.__name__):
                     self.assertEqual(decode_step(cls(), "tok", "pos", "pages", "kv"), expected)
+
+    def test_decode_step_with_device_sampling_returns_tokens(self):
+        cases = [(OldGenerator, "old-tokens"), (MidGenerator, "mid-tokens"), (NewGenerator, "new-tokens")]
+        for name in DIRECT:
+            h = load_helpers(name, FakeTtnn(1))
+            sp = h["greedy_sampling_params"]()
+            self.assertEqual((sp.temperature, sp.top_k, sp.top_p), (0.0, -1, 1.0))
+            for cls, expected in cases:
+                with self.subTest(template=name, generator=cls.__name__):
+                    gen = cls()
+                    self.assertEqual(h["decode_step"](gen, "tok", "pos", "pages", "kv", sampling_params=sp,
+                                                      iteration=0, prompt_tokens="prompt"), expected)
+                    if cls is NewGenerator:
+                        gen.expect_first_step = False  # later steps must not reset the sampling state
+                        h["decode_step"](gen, "tok", "pos", "pages", "kv", sampling_params=sp, iteration=5,
+                                         prompt_tokens="prompt")
+
+    def test_token_column_shape(self):
+        class T:
+            def __init__(self, d): self.d = d
+            def dim(self): return self.d
+            def unsqueeze(self, i): return "unsqueezed"
+        for name in DIRECT:
+            f = load_helpers(name, FakeTtnn(1))["as_token_column"]
+            self.assertEqual(f(T(1)), "unsqueezed")
+            two_d = T(2)
+            self.assertIs(f(two_d), two_d)
 
     def test_multi_chip_sets_fabric_before_open_and_clears_it_after_close(self):
         for name in DIRECT:
@@ -139,11 +179,11 @@ class DirectTemplateTests(unittest.TestCase):
         # template -> {function: names it must call}
         required = {
             "tt-chat-direct.py": {
-                "generate_response": {"decode_step"},
+                "generate_response": {"decode_step", "greedy_sampling_params", "as_token_column", "sample_host"},
                 "chat_loop": {"open_mesh", "close_mesh"},
             },
             "tt-api-server-direct.py": {
-                "generate_response": {"decode_step"},
+                "generate_response": {"decode_step", "greedy_sampling_params", "as_token_column", "sample_host"},
                 "initialize_model": {"open_mesh"},
                 "main": {"close_mesh"},
             },

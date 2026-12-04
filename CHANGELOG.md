@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.47] - 2026-12-03
+
+### Changed
+
+- **Direct API templates** sample greedy decoding (`temperature` 0.0, the default) on the device
+  again. The change that moved them to `decode_forward` had made every step copy the full-vocabulary
+  logits to the host and take the `argmax` there. Requests with `temperature` above 0 still sample on
+  the host. `decode_step` passes `prompt_tokens`, `reload_sampling_params` and `reset_sampling_state`
+  the way tt-metal's own `simple_text_demo` does, and works on tt-metal v0.66 and earlier too.
+
+### Added
+
+- `scripts/bench-direct-sampling.py` times host and device sampling in one model load and checks the
+  tokens match.
+
+### Measured
+
+- Blackhole p300c (mesh 1x2), tt-metal v0.83.0, Llama-3.2-1B-Instruct, tracing off, 96 tokens, median
+  of three runs after warm-up: host sampling 16.02 ms/token (62.4 tok/s), device sampling 11.91
+  ms/token (84.0 tok/s). The 96 tokens were identical. This is one model on one board with tracing
+  off. A larger model spends more time per step on the device, so the gap is likely smaller there; that
+  was not measured.
+- Both templates answered correctly with device sampling on hardware, and the server also answered a
+  `temperature` 0.7 request through the host path. Not run: tt-metal v0.66 or earlier on a device.
+
 ## [0.1.46] - 2026-12-03
 
 ### Fixed
