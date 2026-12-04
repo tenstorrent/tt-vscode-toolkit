@@ -7,137 +7,90 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.1.49] - 2026-12-03
+## [0.1.50] - 2026-12-03
 
-### Changed
-
-- **`bounty-program` lesson rewritten** against tt-metal v0.83.0. The lesson is still `status: draft`.
-  - The case study now matches GitHub. It said Phi-3 PR #22716 was merged. #22716 and the rebased #27289
-    were both closed without merging. The work reached `main` through #27508 (merged 2025-09-02, by a
-    Tenstorrent engineer, crediting the original author), and issue #19416 closed 2025-09-19.
-  - It listed Phi-4 as a current open bounty. The Phi-4 issue (#19418) is closed. The lesson now says
-    which bounties were open on 2026-12-03 (three, none a model bring-up) and shows the `gh` command to check.
-  - Invented code is gone: the RoPE and `model_config.py` snippets, a `compute_pcc` and `RMSNorm(device, ...)`
-    test, a `test_ci_dispatch.py` example, a teacher-forcing pseudocode loop, a made-up reviewer quote, and
-    sample performance numbers. In their place are the files PR #27508 changed, an excerpt from the real
-    `test_mlp.py`, the real `Phi3RotaryEmbedding.apply_scaling`, and the real commands.
-  - Paths use `models/ttt_compat/`. Four paths the old lesson cited exist under neither name in v0.83.0
-    (`requirements.txt`, `tests/test_accuracy.py`, `tests/test_perf.py`, `tt/llama_transformer.py`); the
-    references to `MODEL_ADD.md` and `-DENABLE_TRACY=ON` are also gone (the profiler is built by default).
-  - New content: the accuracy thresholds come from `models/model_targets.yaml`, and `--token_accuracy True`
-    raises a `ValueError` for a model with no entry there.
-  - The registry description changed to match.
-
-### Verified
-
-- All 22 repo paths the lesson cites exist in a v0.83.0 checkout, and all 13 external links return 200.
-- On a Blackhole p300c with tt-metal v0.83.0, `pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1"`
-  passed with Llama-3.2-1B-Instruct. `--token_accuracy True` failed with the missing-targets error the lesson describes.
-- Not run: any Phi-3 command on a device, and the module tests (`test_mlp.py` and others). The code
-  excerpts are copied from the v0.83.0 source, not executed by the lesson.
-- Not changed: the "Copy Bounty Workflow Checklist" text in `src/extension.ts` still mentions `tt_transformers`
-  as the framework name. It names no paths.
-
-## [0.1.48] - 2026-12-03
-
-### Fixed
-
-- `monkeypatch-ttnn` lesson: the example that captures a tracked diff used `git diff models/tt_transformers`.
-  On tt-metal v0.82.0 and later that directory is an import shim with no files, so the diff is empty. The
-  example now uses `models/ttt_compat` and says which version each name belongs to.
-- `ct7-architecture-basics` lesson: the citation for the attention-head divisibility asserts pointed at
-  `models/tt_transformers/tt/model_config.py:687-691`. It now cites `models/ttt_compat/tt/model_config.py:856-869`
-  and `attention.py:270-271` as of tt-metal v0.83.0, and mentions the opt-in `SUPPORTS_KV_REPLICATION`.
-- `start-vllm-server.py` docstring names the `ttt_compat` path. The `models.tt_transformers...:Class` strings
-  in the script are unchanged, because that package aliases its imports to `models.ttt_compat`.
-- Direct API templates: replaced a comment that cited a tt-metal PR number and date I could not verify.
-
-### Changed
-
-- README release highlights now show v0.1.47 and v0.1.46. They still said v0.1.18.
-
-### Not changed, on purpose
-
-- No `minTTMetalVersion` or `recommended_metal_version` values in the lesson registry. No lesson links to the
-  four templates, so these changes do not show that any lesson works on v0.83.0.
-- `bounty-program` (status `draft`) still uses `models/tt_transformers/...` paths. Four paths it cites do not
-  exist under either name in v0.83.0 (`requirements.txt`, `tests/test_accuracy.py`, `tests/test_perf.py`,
-  `tt/llama_transformer.py`). It needs a content refresh, not a rename.
-
-## [0.1.47] - 2026-12-03
-
-### Changed
-
-- **Direct API templates** sample greedy decoding (`temperature` 0.0, the default) on the device
-  again. The change that moved them to `decode_forward` had made every step copy the full-vocabulary
-  logits to the host and take the `argmax` there. Requests with `temperature` above 0 still sample on
-  the host. `decode_step` passes `prompt_tokens`, `reload_sampling_params` and `reset_sampling_state`
-  the way tt-metal's own `simple_text_demo` does, and works on tt-metal v0.66 and earlier too.
+Follow-up to 0.1.44 (the `decode_forward` change in #61). Tracked in #62. This release combines the
+stacked changes #63 to #67. Versions 0.1.45 to 0.1.49 were the steps of that stack and were not
+released separately.
 
 ### Added
 
-- `scripts/bench-direct-sampling.py` times host and device sampling in one model load and checks the
-  tokens match.
+- `test/python/test_direct_templates.py`, run by `npm test`. It checks the three Generator signatures
+  with and without device sampling, the fabric call order, that both Direct templates call their
+  helpers, and that `tt-chat.py` and `tt-api-server.py` find the demo and ask for `HF_MODEL` against
+  fake tt-metal layouts (v0.83.0, older, empty). Each check was seen to fail on the code it replaces.
+- `scripts/bench-direct-sampling.py` times greedy decoding with host and device sampling in one
+  model load and checks that the tokens match.
+- Registry fields `validationDate` and `validationNotes` for the `bounty-program` lesson.
 
-### Measured
+### Changed
 
-- Blackhole p300c (mesh 1x2), tt-metal v0.83.0, Llama-3.2-1B-Instruct, tracing off, 96 tokens, median
-  of three runs after warm-up: host sampling 16.02 ms/token (62.4 tok/s), device sampling 11.91
-  ms/token (84.0 tok/s). The 96 tokens were identical. This is one model on one board with tracing
-  off. A larger model spends more time per step on the device, so the gap is likely smaller there; that
-  was not measured.
-- Both templates answered correctly with device sampling on hardware, and the server also answered a
-  `temperature` 0.7 request through the host path. Not run: tt-metal v0.66 or earlier on a device.
-
-## [0.1.46] - 2026-12-03
-
-### Fixed
-
-- **`tt-chat.py` and `tt-api-server.py`** find the tt-metal demo under `models/ttt_compat/demo/`
-  (v0.82.0 and later) and fall back to `models/tt_transformers/demo/` on older checkouts.
-  On v0.83.0 both scripts stopped with "Not running from tt-metal directory" in a correct
-  checkout, because `models/tt_transformers/` now holds only an import shim.
-- **`tt-chat.py` and `tt-api-server.py`** ask for `HF_MODEL` instead of `LLAMA_DIR`. tt-metal's
-  demo reads `HF_MODEL` and never reads `LLAMA_DIR` (checked on v0.66 and v0.83.0), so a user who
-  followed the old message got an assertion from the demo. `/health` now reports `hf_model`.
-
-### Added
-
-- `test/python/test_direct_templates.py` now also covers both scripts: demo lookup order, the
-  `HF_MODEL` message, and the v0.83.0 and older checkout layouts. It fails on the previous scripts.
-
-### Verified
-
-- Blackhole p300c, tt-metal v0.83.0, Llama-3.2-1B-Instruct: `tt-chat.py` printed "The capital
-  of France is Paris." (pytest: 1 passed). `tt-api-server.py` answered `POST /chat` with
-  `success: true` and 1 passed.
-- Known gap, not fixed here: the server's `output` field is the demo's stdout only. The demo
-  logs the answer to stderr, so the response does not contain the answer text.
-
-## [0.1.45] - 2026-12-03
+- **Direct API templates sample greedy decoding on the device again** (`temperature` 0.0, the default).
+  The `decode_forward` change had made every step copy the full-vocabulary logits to the host. Requests
+  with `temperature` above 0 still sample on the host. Measured on a Blackhole p300c with
+  Llama-3.2-1B-Instruct, tracing off, 96 tokens: host 62.4 tok/s, device 84.0 tok/s, identical tokens.
+- **`bounty-program` lesson rewritten against tt-metal v0.83.0, and its status is now `validated`.**
+  - The case study said Phi-3 PR #22716 was merged. #22716 and the rebased #27289 were closed without
+    merging. The work reached `main` through #27508 (merged 2025-09-02, crediting the original author),
+    and issue #19416 closed 2025-09-19.
+  - It listed Phi-4 as a current open bounty. That issue (#19418) is closed. The lesson now says which
+    bounties were open on 2026-12-03 (three, none a model bring-up) and shows the `gh` command to check.
+  - Code that never ran is gone: invented RoPE and `model_config.py` snippets, a `compute_pcc` test, a
+    `test_ci_dispatch.py` example, a teacher-forcing loop, a made-up reviewer quote, and sample numbers.
+    In their place are the files #27508 changed, the end of the real `test_mlp.py`, the real
+    `Phi3RotaryEmbedding.apply_scaling`, and the real commands.
+  - Paths use `models/ttt_compat/`. Four paths it cited exist under neither name in v0.83.0
+    (`requirements.txt`, `tests/test_accuracy.py`, `tests/test_perf.py`, `tt/llama_transformer.py`).
+    `MODEL_ADD.md` does not exist, and `-DENABLE_TRACY=ON` is obsolete because the profiler is built
+    by default.
+  - New: accuracy thresholds come from `models/model_targets.yaml`, and `--token_accuracy True` raises a
+    `ValueError` for a model with no entry there.
+- README release highlights show the two newest releases. They still said v0.1.18.
 
 ### Fixed
 
-- **Direct API templates** (`tt-chat-direct.py`, `tt-api-server-direct.py`) work on both sides of
-  the tt-metal v0.67.0 Generator change. A new `decode_step` helper calls `decode_forward_text`
-  where it exists (v0.66 and earlier) and `decode_forward` otherwise, and passes the `reload_*`
-  flags only on releases whose signature has them. Before this, the v0.67-and-later call failed
-  on v0.66 and earlier.
-- **Direct API templates** enable `FABRIC_1D` before opening a mesh over more than one chip, and
-  turn fabric off when the mesh closes. On tt-metal v0.83.0 a two-chip mesh without fabric
-  failed on the first prompt with `Unsupported fabric config`. A single chip needs no fabric.
+- **Direct API templates** work on tt-metal v0.66 and earlier as well as v0.67 and later. On v0.66 and
+  earlier `decode_forward` is the Llama-vision wrapper, so the call added in 0.1.44 failed. A `decode_step`
+  helper calls `decode_forward_text` where it exists, and passes the `reload_*` flags only on releases
+  whose signature has them.
+- **Direct API templates** enable `FABRIC_1D` before opening a mesh over more than one chip, and turn it
+  off when the mesh closes. On tt-metal v0.83.0 a two-chip mesh without fabric failed on the first prompt
+  with `Unsupported fabric config`. A single chip needs no fabric.
+- **`tt-chat.py` and `tt-api-server.py`** find the demo under `models/ttt_compat/demo/` (v0.82.0 and
+  later) and fall back to `models/tt_transformers/demo/`. On v0.83.0 they stopped with "Not running from
+  tt-metal directory" in a correct checkout.
+- **`tt-chat.py` and `tt-api-server.py`** ask for `HF_MODEL` instead of `LLAMA_DIR`. tt-metal's demo never
+  reads `LLAMA_DIR`. `/health` now reports `hf_model`.
+- `monkeypatch-ttnn` lesson: the tracked-diff example diffed `models/tt_transformers`, which has no files
+  from v0.82.0. It now diffs `models/ttt_compat`.
+- `ct7-architecture-basics` lesson: the head-divisibility citation points at the v0.83.0 file and lines,
+  and mentions the opt-in `SUPPORTS_KV_REPLICATION`.
+- `start-vllm-server.py` docstring names the `ttt_compat` path. The `models.tt_transformers...:Class`
+  strings are unchanged, because that package aliases its imports to `models.ttt_compat`.
+- Removed a comment in the Direct templates that cited a tt-metal PR number and date I could not verify.
 
-### Added
+### Verification
 
-- `test/python/test_direct_templates.py` checks the three Generator signatures, the fabric
-  order, and that both templates call the helpers. It runs without hardware.
+- Blackhole p300c (two chips visible), tt-metal v0.83.0 (`ttnn==0.83.0` wheel, SFPI 7.96.0),
+  Llama-3.2-1B-Instruct, under gozer leases. Both Direct templates answered, the server also answered a
+  `temperature` 0.7 request, `tt-chat.py` printed "The capital of France is Paris." (pytest: 1 passed),
+  and `tt-api-server.py` answered `POST /chat` with `success: true`.
+- Bounty lesson: all 22 repo paths it cites exist in a v0.83.0 checkout, all 13 external links return
+  200, the Phase 1.3 demo command passed, and `--token_accuracy True` failed with the missing-targets
+  error the lesson describes.
 
-### Verified
+### Known gaps
 
-- Both templates ran on a Blackhole p300c (two chips, Llama-3.2-1B-Instruct) against tt-metal
-  v0.83.0 with the `ttnn==0.83.0` wheel and SFPI 7.96.0. The chat answered "The capital of
-  France is Paris." The server answered the same prompt over `/chat`.
-- Not run: tt-metal v0.66 or earlier, on a device. That branch is covered by the unit test only.
+- Not run on a device: tt-metal v0.66 or earlier (covered by unit tests with fake Generators), any Phi-3
+  command, and the bounty lesson's module tests. Not run: `npm run build` and `.vsix` packaging.
+- The device-sampling speedup is one model on one board with tracing off. A larger model probably gains
+  less. That was not measured.
+- The server's `output` field is the demo's stdout only. The demo logs the answer to stderr, so a
+  successful `/chat` response from `tt-api-server.py` does not contain the answer text.
+- No `minTTMetalVersion` or `recommended_metal_version` values changed. No lesson links to the four
+  templates, so this release does not show that any lesson works on v0.83.0.
+- The "Copy Bounty Workflow Checklist" text in `src/extension.ts` still mentions `tt_transformers` as the
+  framework name. It names no paths.
 
 ## [0.1.44] - 2026-11-25
 

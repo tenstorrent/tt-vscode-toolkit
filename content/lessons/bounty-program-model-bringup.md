@@ -4,7 +4,8 @@ title: 'Bounty Program: Model Bring-Up'
 description: >-
   Learn how to contribute to the Tenstorrent Bounty Program by bringing up new
   models on TT-Metalium. Follows the Phi-3-mini bring-up (issue #19416), including
-  how it reached main, and checks every command and path against tt-metal v0.83.0.
+  how it reached main, with paths and commands taken from the tt-metal v0.83.0
+  source tree.
 category: deeper
 tags:
   - model
@@ -15,7 +16,7 @@ supportedHardware:
   - p100
   - p150
   - galaxy
-status: draft
+status: validated
 estimatedMinutes: 10
 ---
 
