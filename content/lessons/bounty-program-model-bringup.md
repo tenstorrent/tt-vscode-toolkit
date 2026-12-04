@@ -3,8 +3,8 @@ id: bounty-program
 title: 'Bounty Program: Model Bring-Up'
 description: >-
   Learn how to contribute to the Tenstorrent Bounty Program by bringing up new
-  models. Master TT-Metalium while becoming part of the open source ecosystem. Uses
-  the successful Phi-3 contribution as a case study.
+  models on TT-Metalium. Follows the Phi-3-mini bring-up (issue #19416), including
+  how it reached main, and checks every command and path against tt-metal v0.83.0.
 category: deeper
 tags:
   - model
@@ -24,801 +24,395 @@ estimatedMinutes: 10
 Every model `tt serve` can run was first brought up in tt-metal by someone.
 This is that work.
 
-Learn how to tackle open bounties in the **Tenstorrent Bounty Program** by bringing up a new model on TT hardware. We'll use the successful **Phi-3-mini-128k-instruct** bounty (Issue #19416) as a real-world case study.
+This lesson walks through a model bring-up bounty, using the **Phi-3-mini-128k-instruct** bounty (issue #19416) as the case study. It follows the history of that issue as it happened, including the parts that did not go smoothly.
+
+> **Versions and sources.** Paths, commands and class names below were checked against the tt-metal **v0.83.0** source tree. In v0.82.0 and later the TT-Transformers code lives in `models/ttt_compat/`. Before v0.82.0 it was `models/tt_transformers/`, which is now an import shim with no files in it. On an older checkout, replace `ttt_compat` with `tt_transformers` in every path. Facts about GitHub issues and pull requests were checked on 2026-12-03 and will change.
 
 ---
 
 ## What is the Bounty Program?
 
-Tenstorrent's bounty program rewards contributors (ranging from $500–$3000) for bringing new AI models to their hardware. Contributors are recognized for:
+Tenstorrent posts bounties as GitHub issues on `tenstorrent/tt-metal`, with a dollar amount in the title. A model bring-up bounty asks for four things:
 
-1. **Model functionality** - Compiles and runs end-to-end inference
-2. **Performance** - Meets throughput benchmarks (25%/50%/70% of theoretical max)
-3. **Accuracy** - Validated against CPU baseline (top-1 >80%, top-5 >95%)
-4. **Documentation** - Clear build/run instructions for the community
+1. **Functionality.** The model compiles and runs end-to-end inference on the target hardware.
+2. **Performance.** Throughput reaches a stated fraction of the theoretical maximum.
+3. **Accuracy.** Output is compared against a CPU baseline. In the Phi-3 issue the bar is top-1 above 80% and top-5 above 95%.
+4. **Documentation.** Someone else can build, install and run it from your instructions.
 
-### Why Participate?
+Read the bounty terms before you start: [Bounty Program Terms](https://docs.tenstorrent.com/bounty_terms.html).
 
-- ✅ **Master cutting-edge technology** - Deep dive into TT-Metalium<sup>™</sup>/TT-NN<sup>™</sup> architecture
-- ✅ **Real-world impact** - Your code ships in production and helps the community
-- ✅ **Build ownership** - Public contributions to an open source hardware ecosystem
-- ✅ **Join the community** - Work alongside Tenstorrent engineers and contributors
-- ✅ **Develop expertise** - Deep learning, hardware acceleration, systems programming
+### Difficulty and reward
 
----
+Each issue carries `bounty_difficulty/easy`, `medium` or `hard` labels. For model bring-up the difficulty is set by throughput. The Phi-3 issue states:
 
-## Bounty Difficulty Tiers
+| Tier | Reward | Throughput target | On Phi-3 (48 t/s/u maximum) |
+|------|--------|-------------------|------------------------------|
+| Easy | $500 | at least 25% of the theoretical maximum | about 12 t/s/u |
+| Medium | $1,500 | at least 50% | about 24 t/s/u |
+| Hard | $2,500 | at least 70% | about 34 t/s/u |
 
-| Difficulty | Complexity | Scope |
-|------------|------------|-------|
-| **Warmup** | First-time contributor tasks | Getting familiar with the codebase |
-| **Easy** | Basic repo familiarity | Straightforward implementations |
-| **Medium** | Significant domain knowledge | Complex integrations |
-| **Hard** | Deep architectural expertise | Novel architectures or optimizations |
+Other bounties use other measures. Always take the numbers from the issue you pick.
 
-**Performance-based tiers** (for model bring-up):
-- **Easy**: ≥25% of theoretical max throughput
-- **Medium**: ≥50% of theoretical max throughput
-- **Hard**: ≥70% of theoretical max throughput
+### What is open now
+
+On 2026-12-03 the open issues with the `bounty` label were an OpenVLA fix (#65437) and two sharded-softmax fixes (#64647, #64575). They are op-level and model-correctness tasks. The LLM bring-up bounties used as examples here (phi-1, phi-1.5, phi-3-mini, phi-4) are closed. The workflow below applies to a new model bring-up whenever one is posted. Check the current list before you plan around it:
+
+```bash
+# Open bounties
+gh issue list --repo tenstorrent/tt-metal --label bounty --state open
+```
 
 ---
 
 ## Case Study: Phi-3-mini-128k-instruct (Issue #19416)
 
 - **Model**: microsoft/Phi-3-mini-128k-instruct (3.8B parameters)
-- **Hardware**: n150 / n300 / LoudBox
-- **Theoretical Max**: 48 tokens/second/user
-- **Result**: ✅ **Successfully merged to main** - Now part of TT-Metalium
+- **Hardware**: N150 / N300 (the issue also names LoudBox)
+- **Theoretical maximum**: 48 tokens/second/user
+- **Requirement from the issue**: use the TT-Transformers base in `models/tt_transformers` and reuse its modules with minimal changes. The issue marks this as strict, and says PRs that copy whole codebases will not be accepted.
 
-### Timeline
+### What happened
 
 ```text
-May 1:   Contributor (ign-msati) expresses interest
-May 2:   Officially assigned to issue
-May 12:  Individual blocks functional, full network integration underway
-May 26:  Testing with varied prefill lengths
-May 29:  Pull request #22716 submitted
-Status:  MERGED ✅ Contribution accepted
+2025-05-02  Issue assigned to the contributor (ign-msati)
+2025-05-29  Contributor opens PR #22716
+2025-08-22  Contributor opens a rebased PR, #27289
+2025-08-27  A Tenstorrent engineer (mtairum) opens PR #27508, built on that work
+2025-09-02  #27508 merges: "Phi-3-mini-128k-instruct model bringup"
+2025-09-19  Issue #19416 closed
 ```
 
-### Key Success Factors
+Both of the contributor's PRs were closed without merging. The work reached `main` through #27508, whose description says "Original author: @ign-msati" and links the earlier PR. The engineer ran the demo, attention, MLP, decoder and model tests on N150 and N300 before merging.
 
-1. **Reused existing framework** - Leveraged `tt_transformers` instead of duplicating code
-2. **Minimal modifications** - Extended RoPE scaling, adjusted chunk sizes
-3. **Component-wise bring-up** - Tested individual modules before full model
-4. **Thorough testing** - Unit tests, performance benchmarks, accuracy validation
-5. **Clear communication** - Regular updates to issue thread
+Two things follow for you. A bounty PR is a starting point that reviewers may finish or fold into their own PR, so keep your commits clean and credit-worthy, and keep talking on the issue thread. And "tests pass on my machine" is judged on the maintainers' hardware, so say exactly which device and tt-metal commit you used.
+
+### What the merged change touched
+
+PR #27508 changed 13 files. The ones that carry the model-specific work:
+
+| File (path as of that PR) | Change | Why |
+|---|---|---|
+| `tt/rope.py` | +48 | `Phi3RotaryEmbedding`: picks `long_factor` or `short_factor` by sequence length |
+| `tt/common.py` | +15 / -2 | A `longrope` scaling type and a `RopeScalingPhi3` config with `long_factor` and `short_factor` |
+| `tt/load_checkpoints.py` | +69 / -1 | `fuse_mlp_meta` and `fuse_qkv_meta`: Phi-3 checkpoints ship fused gate/up and QKV weights |
+| `tt/model_config.py` | +106 / -38 | Model name, tokenizer fallback, `<\|end\|>` as the end token, rope scaling, and the maximum prefill chunk size per device |
+| `demo/simple_text_demo.py` | +15 / -3 | Demo parameters for the model |
+| `tests/reference_outputs/Phi-3-mini-128k-instruct.refpt` | new | Reference tokens for the accuracy test |
+| `tests/test_*.py` (5 files) | small | Test support for the new model |
+| `README.md`, `PERF.md` | +1, +14 | Supported-model row and measured performance |
+
+Most of the model is reused from the Llama implementation. The changes are about how this model stores its weights, how it scales RoPE, and per-device settings.
 
 ---
 
 ## Step-by-Step: Bringing Up a Model
 
-### Phase 1: Setup & Preparation
+### Phase 1: Setup and preparation
 
-#### 1.1 Find a Bounty
+#### 1.1 Find a bounty and get assigned
 
-**Browse open bounties:**
+Browse the `bounty` label (button at the end of this lesson), read the issue's requirements, and comment that you want it. Wait for an assignment before you open a PR. The assignment rules are in the issue and the bounty terms.
+
+#### 1.2 Build tt-metal and a Python environment
+
+If you do not have a tt-metal checkout, start with the [Build TT-Metal](command:tenstorrent.lesson.show?["build-tt-metal"]) lesson. On a TT-QuietBox 2 there is no `~/tt-metal` by default. The short version:
+
 ```bash
-# Visit GitHub issues page
-open https://github.com/tenstorrent/tt-metal/labels/bounty
+git clone https://github.com/tenstorrent/tt-metal.git ~/tt-metal --recurse-submodules
+cd ~/tt-metal
+./install_dependencies.sh     # system packages, needs sudo
+./build_metal.sh              # the Tracy profiler is on by default
+./create_venv.sh              # creates python_env with the development requirements
+source python_env/bin/activate
+export TT_METAL_HOME=$PWD
+export PYTHONPATH=$PWD
 ```
 
-**Filter by difficulty:**
-- Look for `bounty_difficulty/easy`, `bounty_difficulty/medium`, `bounty_difficulty/hard` labels
-- Choose based on your experience level
-- Read requirements carefully
+Check that the device is visible:
 
-**Get assigned:**
-- Comment on the issue expressing interest
-- Wait for official assignment (required before submitting PR)
-- Assignment times out after 2 weeks of inactivity
-
-#### 1.2 Set Up Environment
-
-**Clone and build TT-Metalium:**
 ```bash
-cd ~
-git clone https://github.com/tenstorrent/tt-metal.git
-cd tt-metal
-git submodule update --init --recursive
-
-# Build TT-Metalium (takes 10-20 minutes)
-./build_metal.sh
-
-# Set environment variables
-export TT_METAL_HOME=~/tt-metal
-export PYTHONPATH=$TT_METAL_HOME:$PYTHONPATH
+tt-smi
 ```
 
-**Install dependencies:**
-```bash
-# Python requirements
-pip install -r requirements.txt
-pip install -r models/tt_transformers/requirements.txt
+#### 1.3 Run a reference demo
 
-# Additional tools
-pip install pytest huggingface-hub
+Run a model the framework already supports. If this fails, fix it before you touch your model.
+
+```bash
+export HF_MODEL=meta-llama/Llama-3.2-1B-Instruct   # small, quick to download
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1"
 ```
 
-**Verify hardware:**
-```bash
-tt-smi  # Should detect your TT device
-```
-
-#### 1.3 Run a Reference Demo
-
-**Test the environment with a proven model:**
-```bash
-# Download a working model (e.g., Llama 3.1 8B)
-export HF_MODEL=meta-llama/Llama-3.1-8B-Instruct
-export MESH_DEVICE=N150  # or N300, T3K, etc.
-
-# Run demo to verify setup
-pytest models/tt_transformers/demo/simple_text_demo.py -k "performance and batch-1"
-```
-
-**What to expect:**
-- First run: Downloads model (~16GB), creates weight cache (2-5 min)
-- Subsequent runs: Fast inference (~1-3 sec per query)
-- **If this works, your environment is ready!**
+The first run downloads the weights and builds kernel and weight caches, so it is slow. `MESH_DEVICE` is optional and lets you use fewer devices than are visible. `HF_MODEL` is required: the demo stops with "Please set HF_MODEL" without it.
 
 ---
 
-### Phase 2: Baseline Validation
+### Phase 2: Baseline validation
 
-#### 2.1 Run Reference Model on CPU
+#### 2.1 Run the reference model on CPU
 
-**Critical first step:** Ensure the model works correctly on CPU/GPU before attempting TT hardware.
+Confirm the Hugging Face model gives sensible output before you debug anything on a chip.
 
-```bash
-# Create a reference validation script
-cd ~/tt-scratchpad
-```
-
-**Example reference script (save as `validate_reference.py`):**
 ```python
+# validate_reference.py
 from transformers import AutoModelForCausalLM, AutoTokenizer
 import torch
 
-# Load model and tokenizer
-model_name = "microsoft/Phi-3-mini-128k-instruct"
-model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=torch.bfloat16)
-tokenizer = AutoTokenizer.from_pretrained(model_name)
+name = "microsoft/Phi-3-mini-128k-instruct"
+model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16)
+tokenizer = AutoTokenizer.from_pretrained(name)
 
-# Run inference
-prompt = "What is the capital of France?"
-inputs = tokenizer(prompt, return_tensors="pt")
+inputs = tokenizer("What is the capital of France?", return_tensors="pt")
 outputs = model.generate(**inputs, max_new_tokens=50)
-response = tokenizer.decode(outputs[0], skip_special_tokens=True)
+print(tokenizer.decode(outputs[0], skip_special_tokens=True))
 
-print(f"Prompt: {prompt}")
-print(f"Response: {response}")
-
-# Save logits for later comparison
-torch.save(outputs, "reference_outputs.pt")
+torch.save(outputs, "reference_token_ids.pt")   # the generated token ids
 ```
 
-**Run validation:**
 ```bash
 python3 validate_reference.py
 ```
 
-#### 2.2 Analyze Model Architecture
+#### 2.2 Check the architecture against what the framework supports
 
-**Inspect model configuration:**
 ```bash
 hf download microsoft/Phi-3-mini-128k-instruct config.json --local-dir ~/models/Phi-3
 cat ~/models/Phi-3/config.json
 ```
 
-**Key questions to answer:**
-1. **Architecture type**: LlamaForCausalLM, Qwen2ForCausalLM, MistralForCausalLM, Phi3ForCausalLM?
-   - ✅ If listed in tt_transformers/README.md, likely compatible!
-2. **Model dimensions**: hidden_size, num_attention_heads, num_layers
-   - Check if tile-aligned (divisible by 32 for TT hardware)
-3. **Special features**: RoPE scaling, sliding window attention, custom tokens?
-4. **Hardware fit**: Will it fit on target device? (n150 = 12GB, n300 = 24GB)
+The `architectures` field names the model class. The TT-Transformers README (`models/ttt_compat/README.md`) lists the architectures known to work: `LlamaForCausalLM`, `Qwen2ForCausalLM`, `Qwen3ForCausalLM`, `MistralForCausalLM`, `Mistral3ForConditionalGeneration`, `Phi3ForCausalLM` and `Exaone4_5_ForConditionalGeneration` (text decoder only). A model in that list usually needs configuration, not new code.
 
-**For Phi-3:**
-- Architecture: `Phi3ForCausalLM` ✅ (supported in tt_transformers)
-- Size: 3.8B parameters ✅ (fits on n150)
-- Context: 128K tokens (requires chunked prefill)
-- Special: SUlongRoPE (long-context scaling) - requires modification
+Also check:
+
+1. **Dimensions.** Tile-aligned sizes (multiples of 32) lay out best. The README describes `PAD_MLP_CORES` for hidden sizes that do not.
+2. **Head counts.** Attention is split across devices by head, so the number of heads must divide by the number of devices (the README's example: 14 heads cannot run on more than 2 chips). The [Architecture Basics](command:tenstorrent.lesson.show?["ct7-architecture-basics"]) lesson explains why `num_groups` matters here.
+3. **RoPE style.** `llama3`, `yarn` and `none` are supported. Phi-3 uses `longrope`, which is why it needed new code.
+4. **Fit.** A Wormhole card has 12 GB of DRAM, roughly enough for a 12B-parameter model in BFP8. A 3.8B model fits on an n150.
 
 ---
 
-### Phase 3: Component-Wise Bring-Up
+### Phase 3: Component-wise bring-up
 
-**Philosophy**: Test small pieces before the full model. This is the **MOST IMPORTANT** phase.
+Test small pieces before the full model. The tt-metal bring-up guide (`models/docs/model_bring_up.md`) gives this order: decode stage modules first, each module on its own, then a decoder layer, then the full model, then prefill.
 
-#### 3.1 Identify Similar Models
-
-**Find the closest match in tt_transformers:**
-```bash
-ls models/tt_transformers/model_params/
-# Phi-3 architecture is similar to Llama
-# Use Llama as the base implementation
-```
-
-#### 3.2 Bring Up Decode Stage First
-
-**Why decode first?** Decode is simpler (batch=32, single token per user) and compute-bound.
-
-**Create unit tests for individual modules:**
-
-```python
-# Example: Test RMSNorm module
-# Save as tests/test_phi3_rmsnorm.py
-
-import pytest
-import torch
-from models.tt_transformers.tt.model_config import ModelArgs
-from models.tt_transformers.tt.llama_transformer import RMSNorm  # Reuse from Llama
-
-def test_rmsnorm():
-    # Model dimensions for Phi-3
-    hidden_dim = 3072
-
-    # Create TT-NN version
-    tt_norm = RMSNorm(device, dim=hidden_dim)
-
-    # Create reference PyTorch version
-    ref_norm = torch.nn.RMSNorm(hidden_dim)
-
-    # Generate random input
-    x = torch.randn(1, 1, hidden_dim)
-
-    # Compare outputs
-    tt_out = tt_norm(x)
-    ref_out = ref_norm(x)
-
-    # Check PCC (Pearson Correlation Coefficient)
-    pcc = compute_pcc(tt_out, ref_out)
-    assert pcc > 0.99, f"RMSNorm PCC too low: {pcc}"
-```
-
-**Test each module:**
-- ✅ RMSNorm / LayerNorm
-- ✅ RotaryEmbedding (RoPE)
-- ✅ Attention (QKV projection, SDPA, output projection)
-- ✅ MLP (feed-forward network)
-- ✅ Full decoder layer
-
-**Run unit tests:**
-```bash
-pytest tests/test_phi3_rmsnorm.py -v
-pytest tests/test_phi3_attention.py -v
-pytest tests/test_phi3_mlp.py -v
-```
-
-#### 3.3 Compose Full Decoder
-
-**Once all modules pass, test the full decoder:**
-
-```python
-# tests/test_phi3_decoder.py
-
-def test_full_decoder():
-    # Create decoder with all modules
-    decoder = TransformerBlock(
-        mesh_device,
-        model_args,
-        layer_num=0
-    )
-
-    # Generate random activations and real weights
-    x = torch.randn(32, 1, 3072)  # batch=32, seq=1, hidden=3072
-
-    # Run through TT decoder
-    tt_output = decoder(x, ...)
-
-    # Run through reference decoder
-    ref_output = reference_decoder(x, ...)
-
-    # Check PCC
-    pcc = compute_pcc(tt_output, ref_output)
-    assert pcc > 0.98
-```
-
-#### 3.4 Handle Model-Specific Modifications
-
-**For Phi-3, the main modification was RoPE scaling:**
-
-**File: `models/tt_transformers/tt/rope.py`**
-```python
-# Original: Single scaling factor
-scale = 1.0 / rope_scaling_factor
-
-# Phi-3 modification: Support scaling tensor
-if isinstance(rope_scaling, dict) and "long_factor" in rope_scaling:
-    # SUlongRoPE uses different scales for different frequencies
-    scale_tensor = compute_longrope_scale(rope_scaling)
-else:
-    scale = 1.0 / rope_scaling_factor
-```
-
-**File: `models/tt_transformers/tt/model_config.py`**
-```python
-# Add Phi-3 detection
-if "Phi-3" in self.model_name:
-    # Set prefill chunk size for long context
-    self.min_prefill_chunk_size = 1024  # Lower for n150
-```
-
-**File: `models/tt_transformers/tt/common.py`**
-```python
-# Batch padding normalization
-# Old: Pad each prompt independently to nearest power of 2
-# New: Pad all prompts to max length across batch
-max_len = max(len(p) for p in prompts)
-padded_len = next_power_of_2(max_len)
-```
-
-**Key insight:** These are **MINIMAL** changes. Most of the implementation is reused from Llama!
-
----
-
-### Phase 4: Full Model Integration
-
-#### 4.1 Implement Prefill
-
-**After decode works, add prefill (process initial prompt):**
-
-Prefill is more complex:
-- Batch=1 (single user)
-- Processes up to 128K tokens at once
-- Chunked into smaller pieces (4K, 64K, 128K depending on hardware)
-
-```python
-# tests/test_phi3_prefill.py
-
-def test_prefill():
-    # Long prompt (e.g., 2048 tokens)
-    prompt = "..." * 2048
-
-    # Run prefill
-    logits = model.prefill(prompt)
-
-    # Compare with reference
-    ref_logits = reference_model.prefill(prompt)
-
-    pcc = compute_pcc(logits, ref_logits)
-    assert pcc > 0.98
-```
-
-#### 4.2 End-to-End Testing
-
-**Test full generation (prefill + decode):**
+#### 3.1 Find the closest existing model
 
 ```bash
-# Run full demo
+ls models/ttt_compat/model_params/
+```
+
+Each directory holds that model's `config.json`, `params.json` and `tensor_states.json`. For Phi-3 the closest model is Llama, because the framework is Llama-shaped.
+
+#### 3.2 Test each module against PyTorch
+
+The framework already ships a unit test per module in `models/ttt_compat/tests/`: `test_embedding.py`, `test_mlp.py`, `test_attention.py`, `test_decoder.py`, `test_lm_head.py`, `test_model.py`. They read `HF_MODEL`, so the same tests run against your model. This is the end of `test_mlp.py`:
+
+```python
+from models.common.utility_functions import comp_allclose, comp_pcc
+
+pcc_required = 0.99
+passing, pcc_message = comp_pcc(reference_output, tt_output_torch, pcc_required)
+
+logger.info(comp_allclose(reference_output, tt_output_torch))
+logger.info(f"PCC: {pcc_message}")
+assert passing, f"MLP output does not meet PCC requirement {pcc_required}: {pcc_message}."
+```
+
+PCC is the Pearson correlation between the PyTorch output and the on-device output. Run the module tests with your model:
+
+```bash
 export HF_MODEL=microsoft/Phi-3-mini-128k-instruct
-pytest models/tt_transformers/demo/simple_text_demo.py -k "batch-1"
+pytest models/ttt_compat/tests/test_mlp.py
+pytest models/ttt_compat/tests/test_attention.py
+pytest models/ttt_compat/tests/test_decoder.py
 ```
 
-**What to check:**
-1. **Does it generate coherent text?**
-2. **Token accuracy**: Compare generated tokens to reference
-3. **Top-1/Top-5 accuracy**: Measure against CPU baseline
+The classes under test are `MLP` (`tt/mlp.py`), `TransformerBlock` (`tt/decoder.py`), the rotary embedding classes (`tt/rope.py`) and `RMSNorm` (`models/common/rmsnorm.py`).
 
-#### 4.3 Teacher Forcing Validation
+#### 3.3 Make the model-specific changes
 
-**Gold standard for accuracy testing:**
+Expect the small list from the case study table: a rope class, a scaling config, checkpoint-loading changes, and `model_config.py` entries. Two examples, from the current tree.
+
+RoPE scaling for Phi-3 picks a factor list by sequence length (`tt/rope.py`):
 
 ```python
-# Teacher forcing: Force the model to use reference tokens at each step
-# This isolates per-token accuracy without error accumulation
-
-def test_teacher_forcing():
-    reference_tokens = [1, 234, 567, ...]  # From reference model
-
-    for i, ref_token in enumerate(reference_tokens):
-        # Generate next token
-        predicted_token = model.generate_token()
-
-        # Check if it matches reference
-        if predicted_token == ref_token:
-            top1_matches += 1
-
-        if ref_token in model.get_top_k(5):
-            top5_matches += 1
-
-        # Force feed the reference token (teacher forcing)
-        model.forward(ref_token)
-
-    top1_accuracy = top1_matches / len(reference_tokens)
-    top5_accuracy = top5_matches / len(reference_tokens)
-
-    assert top1_accuracy > 0.80  # Bounty requirement
-    assert top5_accuracy > 0.95  # Bounty requirement
+def apply_scaling(self, freqs: torch.Tensor) -> torch.Tensor:
+    if self.max_seq_len_cached > self.orig_context_len:
+        ext_factors = torch.tensor(self.long_factor, dtype=torch.float32)
+    else:
+        ext_factors = torch.tensor(self.short_factor, dtype=torch.float32)
+    assert freqs.shape[-1] == ext_factors.shape[-1]
+    return freqs / ext_factors
 ```
+
+Per-model settings live in `tt/model_config.py`. `get_max_prefill_chunk_size` has a table of the largest prefill chunk per device, in thousands of tokens. For Phi-3-mini it is 32 on N150, 64 on N300 and 128 on T3K. Search for `Phi-3-mini` in that file to see the other places a model is special-cased.
+
+Keep these changes small. The issue rejects PRs that copy the framework.
 
 ---
 
-### Phase 5: Performance Optimization
+### Phase 4: Full model and accuracy
 
-#### 5.1 Measure Baseline Performance
+#### 4.1 Run the full demo
 
 ```bash
-# Run performance test
-pytest models/tt_transformers/demo/simple_text_demo.py \
-  -k "performance and batch-32" \
-  --max_generated_tokens 200
+export HF_MODEL=microsoft/Phi-3-mini-128k-instruct
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1"
 ```
 
-**Key metrics:**
-- **TTFT** (Time to First Token): How long until first token generated?
-- **Throughput**: Tokens per second per user (t/s/u)
-- **Latency**: Average time per token
+Read the output. It should be coherent text for the prompt. The decode stage runs with batch 32 and the prefill stage with batch 1. The bring-up guide explains why.
 
-**For Phi-3 on n150:**
-- Theoretical max: ~48 t/s/u
-- Easy tier: ≥12 t/s/u (25%)
-- Medium tier: ≥24 t/s/u (50%)
-- Hard tier: ≥34 t/s/u (70%)
+#### 4.2 Measure accuracy with teacher forcing
 
-#### 5.2 Apply Optimizations
+The framework measures accuracy by exact token matching with teacher forcing. At each step the previous token is replaced by the reference token, so one wrong token does not corrupt the rest of the sequence. The demo reports it with:
 
-**Precision tuning:**
 ```bash
-# Try different precision configurations
-pytest models/tt_transformers/demo/simple_text_demo.py \
-  -k "performance and batch-32" \
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1" --token_accuracy True
+```
+
+The pass thresholds come from `models/model_targets.yaml`, keyed by model, device, batch size and sequence length. For Phi-3-mini the file has `top1: 89` and `top5: 99` at batch 1, sequence length 512, on both `wh_n150` and `wh_n300`. If your model and device have no entry, the demo stops with `ValueError: Could not find centralized accuracy targets for <model> on <device>`. In tt-metal v0.83.0 that is what happens with Llama-3.2-1B on a P300. Add an entry for your model before you run this test.
+
+The CI version of this test is `-k ci-token-matching`. It needs reference tokens for your model. The README says to generate them with `tests/generate_reference_hf.py`:
+
+```bash
+python3 models/ttt_compat/tests/generate_reference_hf.py \
+  --model microsoft/Phi-3-mini-128k-instruct \
+  --total_length 1024 \
+  --output_file models/ttt_compat/tests/reference_outputs/Phi-3-mini-128k-instruct.refpt
+```
+
+Existing reference files, including `Phi-3-mini-128k-instruct.refpt`, sit in that directory; name yours the same way. Check the issue's bar (top-1 above 80%, top-5 above 95% for Phi-3) against what the test prints.
+
+---
+
+### Phase 5: Performance
+
+#### 5.1 Measure
+
+```bash
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-32"
+```
+
+Record time to first token and tokens per second per user (t/s/u), and compare them with the tier table in your issue. Expected values for supported models are in `models/model_targets.yaml`, and measured values are in `models/ttt_compat/PERF.md`.
+
+#### 5.2 Tune precision and fidelity
+
+Precision and math fidelity are set through `--optimizations`:
+
+```bash
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-32" \
   --optimizations 'precision_cfg = {ff1_3: bfp4, ff2: bfp4, wqkv: bfp8, wo: bfp8}'
 ```
 
-**Create custom decoder config:**
-```json
-// models/tt_transformers/model_params/Phi-3-mini-128k-instruct/performance_decoder_config.json
-{
-  "decoder_0": {
-    "ff1_3": "bfp4",
-    "ff2": "bfp4",
-    "wqkv": "bfp8",
-    "wo": "bfp8"
-  },
-  // ... remaining decoders
-}
-```
+`tt/model_config.py` lists the supported keys. For different settings per decoder, pass `--decoder_config_file` with a JSON file (the repo has an example at `demo/config_16_decoders.json`). To make overrides permanent for one model, put `performance_decoder_config.json` or `accuracy_decoder_config.json` in its `model_params/<model-name>/` directory. Anything a file leaves unspecified falls back to the baseline configuration.
 
-**Advanced optimizations:**
-- **Metal Trace**: Record and replay command buffers (reduces overhead)
-- **Async mode**: Overlap host/device operations
-- **Multiple command queues**: Parallelize independent ops
+Other levers, covered in the [Advanced Performance Optimizations](https://github.com/tenstorrent/tt-metal/blob/main/tech_reports/AdvancedPerformanceOptimizationsForModels/AdvancedPerformanceOptimizationsForModels.md) report: Metal Trace, multiple command queues, and sharding choices.
 
-See: [Advanced Performance Optimizations](https://github.com/tenstorrent/tt-metal/blob/main/tech_reports/AdvancedPerformanceOptimizationsForModels/AdvancedPerformanceOptimizationsForModels.md)
+#### 5.3 Trace region size
 
-#### 5.3 Profile and Debug
+Traced decode needs a trace region sized for the model. Sizes are declared in `models/model_trace_region_sizes.yaml`. A model with no entry falls back to dynamic allocation, and a model that needs a fixed region needs an entry. In October 2026 the Phi-3-mini and Mistral-7B N150 entries had to be raised for batch-32 decode (tt-metal #61573), so check this on every device you claim.
 
-**Use Tracy profiler:**
-```bash
-# Build with Tracy support
-cmake -B build -DENABLE_TRACY=ON
-cmake --build build
+#### 5.4 Profile
 
-# Run with profiling
-pytest models/tt_transformers/demo/simple_text_demo.py -k "batch-32"
-```
-
-**Analyze bottlenecks:**
-- Slow ops? Try different layouts (ROW_MAJOR, TILE)
-- Memory-bound? Reduce precision (bfp8 → bfp4)
-- Communication overhead? Optimize tensor parallelism
+The Tracy profiler is built by default in current tt-metal (`build_metal.sh --disable-profiler` turns it off). See `tech_reports/MetalProfiler` for how to capture and read a profile. Profile early so that you know where the time goes before you pick an optimization.
 
 ---
 
-### Phase 6: Testing & CI Integration
+### Phase 6: Tests and CI
 
-#### 6.1 Create Test Suite
+A bring-up touches several places that CI reads. For the Phi-3 PR these were the reference tokens, the test updates listed above, the demo parameters, and the README and PERF rows. In the current tree also look at:
 
-**Required tests for bounty submission:**
+- `models/model_targets.yaml`: expected performance and accuracy per device. The `phi-3-mini` entry is a short one to copy the format from. The accuracy test reads its thresholds here (see Phase 4).
+- `models/ttt_compat/tests/test_ci_dispatch.py`: the list of models run in the nightly fast-dispatch tests on N150 and N300.
+- The `ci-1`, `ci-32`, `ci-token-matching` and `ci-eval-*` test ids in `demo/simple_text_demo.py`.
 
-```bash
-# Accuracy test
-pytest models/tt_transformers/tests/test_accuracy.py -k "phi3"
+Ask the issue thread or the reviewer which of these your model needs. Run the tests that apply on every device you claim.
 
-# Performance test
-pytest models/tt_transformers/tests/test_perf.py -k "phi3"
-
-# Demo test (end-to-end)
-pytest models/tt_transformers/demo/simple_text_demo.py -k "phi3"
-```
-
-#### 6.2 Generate Reference Logits
-
-**For CI accuracy validation:**
-```bash
-# Generate reference outputs for CI
-python3 models/tt_transformers/tests/generate_reference_hf.py \
-  --model microsoft/Phi-3-mini-128k-instruct \
-  --output reference_outputs/Phi-3-mini-128k-instruct.refpt
-```
-
-#### 6.3 Add CI Configuration
-
-**Mark tests for CI execution:**
-```python
-# tests/test_ci_dispatch.py
-
-@pytest.mark.parametrize(
-    "model_name",
-    ["Llama-3.1-8B-Instruct", "Phi-3-mini-128k-instruct"],  # Add your model
-)
-def test_model_demo(model_name):
-    # CI will run this test on every commit
-    ...
-```
+Models need upkeep after they merge. For example, `model_config.py` carries a note that Phi-3's remote code leaves most weights randomly initialized on Hugging Face Transformers 5.x, so it is not forced; fixing Phi-3 checkpoint loading on 5.x took its own change (#60343).
 
 ---
 
-### Phase 7: Documentation & Submission
+### Phase 7: Documentation and submission
 
-#### 7.1 Document Your Work
+#### 7.1 Document
 
-**Create or update README:**
+Add your model to the supported-models table in `models/ttt_compat/README.md` (the Phi-3 row lists the hardware and the `HF_MODEL` string), and add measured rows to `models/ttt_compat/PERF.md`. Fill in your own numbers:
 
 ```markdown
-# Phi-3-mini-128k-instruct on Tenstorrent Hardware
+## <Model> on Tenstorrent hardware
 
-## Overview
-- Model: microsoft/Phi-3-mini-128k-instruct (3.8B parameters)
-- Hardware: n150 / n300 / LoudBox
-- Performance: 28 tokens/second/user on n150 (58% of theoretical max)
+- Model: <org/name> (<N>B parameters)
+- Hardware: <device list>
+- tt-metal commit: <hash>
 
-## Installation
-\`\`\`bash
-export HF_MODEL=microsoft/Phi-3-mini-128k-instruct
-pip install -r models/tt_transformers/requirements.txt
-\`\`\`
+### Run
+export HF_MODEL=<org/name>
+pytest models/ttt_compat/demo/simple_text_demo.py -k "performance and batch-1"
 
-## Running
-\`\`\`bash
-# Single user
-pytest models/tt_transformers/demo/simple_text_demo.py -k "batch-1"
+### Performance
+| Device | Batch | t/s/u | Time to first token |
+|--------|-------|-------|---------------------|
+| <dev>  | <n>   | <measured> | <measured> |
 
-# Batch of 32 users
-pytest models/tt_transformers/demo/simple_text_demo.py -k "batch-32"
-\`\`\`
-
-## Performance
-| Hardware | Batch Size | Throughput (t/s/u) | TTFT (ms) |
-|----------|------------|-------------------|-----------|
-| n150     | 1          | 15.2              | 120       |
-| n150     | 32         | 28.4              | 180       |
-| n300     | 32         | 42.1              | 95        |
-
-## Accuracy
-- Top-1: 84.3%
-- Top-5: 96.7%
-(Tested on 512-token prefill + 511-token generation)
+### Accuracy
+Top-1: <measured>   Top-5: <measured>   (<tokens> tokens, teacher forcing)
 ```
 
-#### 7.2 Submit Pull Request
+#### 7.2 Open the pull request
 
-**PR checklist:**
-- ✅ All tests pass locally
-- ✅ Code follows TT-Metalium style (use existing patterns)
-- ✅ No code duplication (reuses tt_transformers framework)
-- ✅ Documentation includes build/run instructions
-- ✅ Performance metrics documented
-- ✅ Accuracy validation included
+The issue's own checklist is the PR checklist:
 
-**PR structure (follow MODEL_ADD.md recommendations):**
+- Model functionality verified
+- Post-commit CI passes
+- Model regression CI passes (if applicable)
+- Device performance regression CI passes (if applicable)
+- New or existing tests cover the change
+- A demo script shows the inference output
 
-**Option A: Single PR (small changes)**
-```text
-PR #1: Phi-3 model integration
-- Core model code
-- Unit tests
-- Demo test
-- Documentation
-```
+Use `Closes #<issue>` in the description, say which devices and tt-metal commit you tested on, and list the files you changed and why. The issue notes that work may span several PRs, for example model code and tests first, then performance tests, then the demo. If the change is large, ask the issue thread how they want it split.
 
-**Option B: Multi-PR (large changes)**
-```text
-PR #1: Phi-3 core model code + component tests
-  → Run: post-commit + models nightly
+#### 7.3 Review
 
-PR #2: Phi-3 performance tests
-  → Run: model perf + device perf
-
-PR #3: Phi-3 demo test
-  → Run: demo tests
-```
-
-**PR description template:**
-```markdown
-## Summary
-Adds support for microsoft/Phi-3-mini-128k-instruct on n150/n300 hardware.
-
-Closes #19416 (bounty issue)
-
-## Changes
-- Modified `rope.py` to support SUlongRoPE scaling
-- Updated `model_config.py` for Phi-3 detection
-- Added batch padding normalization in `common.py`
-
-## Testing
-- [x] Unit tests pass (test_phi3_*.py)
-- [x] Accuracy test passes (84.3% top-1, 96.7% top-5)
-- [x] Performance test passes (28 t/s/u on n150 = 58% theoretical)
-- [x] Demo generates coherent text
-
-## Performance
-| Device | Throughput | Tier Achieved |
-|--------|-----------|---------------|
-| n150   | 28 t/s/u  | Medium (58% of theoretical) |
-
-## Accuracy
-- Top-1: 84.3% ✅ (>80% required)
-- Top-5: 96.7% ✅ (>95% required)
-```
-
-#### 7.3 Respond to Review Feedback
-
-**Common reviewer requests:**
-1. **Make changes more general** - Can this work for other models too?
-2. **Reduce code duplication** - Can you reuse existing functions?
-3. **Add test coverage** - Missing edge cases?
-4. **Fix CI failures** - Rebase on latest main
-
-**Example from Phi-3 review:**
-```text
-Reviewer: "Does this need to be restricted to Phi-3-mini?"
-Response: "Good point! Updated to support all Phi-3 variants (3.5, 4) with long_factor RoPE scaling."
-```
+The issue sets the review bar: reuse the framework, keep CI green, and cover the change with tests. Answer review comments on the PR and the issue. As the case study shows, a maintainer may take your branch over, so keep your history readable.
 
 ---
 
 ## Applying This to Other Bounties
 
-### Lesson Applicability
-
-**The Phi-3 workflow applies to:**
-
-#### 1. ✅ Transformer-Based LLMs
-**Examples:**
-- Phi-4 (current open bounty)
-- Qwen models
-- Mistral variants
-- CodeLlama
-- StarCoder
-
-**Strategy:**
-- Use tt_transformers as base
-- Modify RoPE, attention, or MLP as needed
-- Minimal changes maximize approval chances
-
-#### 2. ✅ Vision Transformers
-**Examples:**
-- ViT (Vision Transformer)
-- CLIP
-- DINO
-- SAM (Segment Anything)
-
-**Strategy:**
-- Similar to LLMs but with image patches
-- Reuse attention mechanisms
-- Add vision-specific preprocessing
-
-#### 3. ✅ Diffusion Models
-**Examples:**
-- Stable Diffusion variants
-- ControlNet
-- LCM (Latent Consistency Models)
-
-**Strategy:**
-- Iterative denoising process
-- U-Net architecture
-- See stable_diffusion_35_large example
-
-#### 4. ⚠️ Novel Architectures (Harder)
-**Examples:**
-- Mamba (SSM-based)
-- RWKV (RNN-attention hybrid)
-- RetNet
-
-**Strategy:**
-- May require new TT-NN ops
-- Closer collaboration with Tenstorrent team
-- Higher difficulty tier (more impactful contribution!)
+- **Transformer LLMs** in the supported-architecture list: the workflow above, with `model_config.py` entries and a RoPE or checkpoint-loading change if the model needs one.
+- **Other transformer-like models** (vision transformers, CLIP, SAM): start from the most similar directory under `models/`, as the bring-up guide says. Reuse attention and normalization modules.
+- **Diffusion models**: look at the existing Stable Diffusion implementations under `models/`.
+- **New architectures** (state-space models, recurrent hybrids): these may need new TT-NN ops and more contact with the maintainers. Say so early on the issue.
+- **Op-level bounties** (like the sharded softmax issues open today): the same discipline applies. Write a failing test for the bug first, then fix it.
 
 ---
 
-## Pro Tips from Successful Contributors
+## Tips from this case study
 
-### 1. **Start Small**
-- Take on a warmup or easy bounty first
-- Get familiar with workflow before tackling hard bounties
-
-### 2. **Communicate Early and Often**
-- Post updates to issue thread every few days
-- Ask questions in Tenstorrent Discord
-- Request assignment extensions if needed
-
-### 3. **Reuse, Don't Reinvent**
-- Study similar models in the repo
-- Copy patterns from proven implementations
-- Reviewers LOVE code reuse
-
-### 4. **Test Incrementally**
-- Don't wait until the end to test
-- Unit test every module
-- Fix PCC issues immediately
-
-### 5. **Profile Early**
-- Measure performance from day 1
-- Know your target throughput
-- Identify bottlenecks early
-
-### 6. **Document as You Go**
-- Write README during development
-- Capture performance numbers in real-time
-- Future-you will thank present-you
-
-### 7. **Break Up Large PRs**
-- Follow MODEL_ADD.md recommendations
-- Core code → Performance → Demo (3 PRs)
-- Easier to review = faster merge
-
----
-
-## Common Pitfalls to Avoid
-
-### ❌ Don't Copy-Paste Entire Codebases
-**Why it fails:**
-- Reviewers reject duplicated code
-- Hard to maintain divergent implementations
-- Violates bounty requirements
-
-**Do instead:**
-- Reuse tt_transformers framework
-- Add only model-specific modifications
-- Leverage existing infrastructure
-
-### ❌ Don't Skip Baseline Validation
-**Why it fails:**
-- TT implementation matches broken reference
-- Waste time debugging TT when issue is in PyTorch reference
-
-**Do instead:**
-- Validate reference model on CPU first
-- Generate reference logits
-- Ensure accuracy before hardware port
-
-### ❌ Don't Optimize Prematurely
-**Why it fails:**
-- Complex optimizations before correctness
-- Hard to debug mixed correctness/performance issues
-
-**Do instead:**
-- Get it working first (even if slow)
-- Measure performance
-- Optimize based on profiling data
-
-### ❌ Don't Ignore CI Failures
-**Why it fails:**
-- PRs won't merge with failing tests
-- Indicates real bugs or incompatibilities
-
-**Do instead:**
-- Run CI pipeline locally first
-- Fix failures before requesting review
-- Keep PR rebased on latest main
+1. **Start with an easy bounty** to learn the workflow.
+2. **Post updates on the issue** every few days. Nobody can help with what they cannot see.
+3. **Reuse the framework.** The issue treats code duplication as a reason to reject a PR.
+4. **Test each module as you go.** A PCC failure in one module is much easier to find than one in the full model.
+5. **Measure performance early,** so that you know your tier before you invest in optimization.
+6. **Validate the reference model first.** If the PyTorch output is wrong, no amount of work on the device fixes it.
+7. **State your hardware and commit.** Results from other devices or other tt-metal versions do not carry over.
 
 ---
 
 ## Resources
 
-### Official Documentation
+### Documentation
 - [Model Bring-Up Guide](https://github.com/tenstorrent/tt-metal/blob/main/models/docs/model_bring_up.md)
+- [LLMs Bring-up in TT-NN](https://github.com/tenstorrent/tt-metal/blob/main/tech_reports/LLMs/llms.md)
+- [Advanced Performance Optimizations](https://github.com/tenstorrent/tt-metal/blob/main/tech_reports/AdvancedPerformanceOptimizationsForModels/AdvancedPerformanceOptimizationsForModels.md)
 - [TT-NN Documentation](https://docs.tenstorrent.com/tt-metal/latest/ttnn/)
 - [TT-Metalium Docs](https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/index.html)
 - [Bounty Program Terms](https://docs.tenstorrent.com/bounty_terms.html)
 
-### Example PRs
-- Phi-3: #22716, #27289 (rebased)
-- See closed bounty issues for more examples
+### The Phi-3 case study
+- Issue [#19416](https://github.com/tenstorrent/tt-metal/issues/19416)
+- Contributor PRs [#22716](https://github.com/tenstorrent/tt-metal/pull/22716) and [#27289](https://github.com/tenstorrent/tt-metal/pull/27289) (closed)
+- Merged PR [#27508](https://github.com/tenstorrent/tt-metal/pull/27508)
 
 ### Community
 - [Tenstorrent Discord](https://discord.gg/tenstorrent)
@@ -828,8 +422,6 @@ Response: "Good point! Updated to support all Phi-3 variants (3.5, 4) with long_
 
 ## Next Steps
 
-Ready to make your first contribution? Try the hands-on example:
-
 [🚀 Browse Open Bounties on GitHub](command:tenstorrent.bounty.browseOpen)
 
 [📋 Copy Bounty Workflow Checklist](command:tenstorrent.bounty.copyChecklist)
@@ -838,25 +430,9 @@ Ready to make your first contribution? Try the hands-on example:
 
 ## Summary
 
-**You've learned:**
-- ✅ How the Tenstorrent Bounty Program works
-- ✅ The Phi-3 case study (successful Medium-tier contribution)
-- ✅ 7-phase workflow: Setup → Validation → Component Bring-Up → Integration → Optimization → Testing → Submission
-- ✅ How to reuse tt_transformers framework (key to approval!)
-- ✅ Performance and accuracy requirements
-- ✅ Common pitfalls and how to avoid them
-- ✅ How lessons apply to other bounty types
+- How bounty issues are structured: functionality, performance tier, accuracy against a CPU baseline, documentation.
+- How Phi-3-mini actually landed: two contributor PRs closed, one maintainer PR merged with the author credited.
+- A seven-phase workflow: setup, baseline validation, component tests, full model and accuracy, performance, CI, submission. Each phase uses the commands and files that exist in tt-metal v0.83.0.
+- Where model-specific changes go: RoPE, checkpoint loading, `model_config.py`, reference tokens, README and PERF rows.
 
-**The workflow transfers to:**
-- Other LLMs (Phi-4, Qwen, Mistral, CodeLlama)
-- Vision models (ViT, CLIP, SAM)
-- Diffusion models (SD variants, ControlNet)
-- Novel architectures (with adaptations)
-
-**Key principle:** Start simple, test incrementally, reuse code, communicate often.
-
----
-
-**Ready to contribute?** 🎯
-
-The Tenstorrent community is welcoming to newcomers. Start with a warmup task, learn the workflow, then scale up to more challenging contributions. Your work will run on cutting-edge AI hardware, become part of the open source ecosystem, and help advance the field. The real reward is owning and being part of your own open future.
+The Tenstorrent community welcomes first contributions. Start small, test each module, reuse the framework, and keep the issue thread current.

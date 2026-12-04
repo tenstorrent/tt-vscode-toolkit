@@ -417,16 +417,15 @@ We welcome contributions! Here's how to get involved:
 
 ## Release Information
 
-### Latest Release: v0.1.47 (2026-12-03)
+### Latest Release: v0.1.49 (2026-12-03)
 
 **Highlights:**
-- ⚡ **Direct API templates sample greedy decoding on the device again** — on a Blackhole p300c with Llama-3.2-1B-Instruct and tracing off, device sampling ran at 84 tok/s against 62 tok/s on the host, with identical tokens. Requests with `temperature` above 0 still sample on the host. `scripts/bench-direct-sampling.py` reproduces the comparison.
+- 📚 **Bounty Program lesson rewritten against tt-metal v0.83.0** — the Phi-3 case study now matches what happened on GitHub (the contributor's PRs were closed and a maintainer's PR #27508 merged), and the code and commands come from the real `models/ttt_compat` tree. The lesson is still a draft.
 
-### Previous Release: v0.1.46 (2026-12-03)
+### Previous Release: v0.1.48 (2026-12-03)
 
 **Highlights:**
-- 🐛 **`tt-chat.py` and `tt-api-server.py` run on tt-metal v0.83.0** — they find the demo under `models/ttt_compat/` and ask for `HF_MODEL`, which tt-metal's demo requires. They previously stopped with "Not running from tt-metal directory" and asked for `LLAMA_DIR`, which the demo never reads.
-- ✅ **Hardware-free tests** in `test/python/` for the Direct API template helpers and for both scripts. Each test was seen to fail on the code it replaces.
+- 🔧 **`ttt_compat` paths fixed in the monkeypatch and architecture lessons.** The monkeypatch example diffed `models/tt_transformers`, which is empty from tt-metal v0.82.0.
 
 **See [CHANGELOG.md](CHANGELOG.md) for complete version history.**
 
