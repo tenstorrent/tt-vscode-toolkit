@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.45] - 2026-12-03
+
+### Fixed
+
+- **Direct API templates** (`tt-chat-direct.py`, `tt-api-server-direct.py`) work on both sides of
+  the tt-metal v0.67.0 Generator change. A new `decode_step` helper calls `decode_forward_text`
+  where it exists (v0.66 and earlier) and `decode_forward` otherwise, and passes the `reload_*`
+  flags only on releases whose signature has them. Before this, the v0.67-and-later call failed
+  on v0.66 and earlier.
+- **Direct API templates** enable `FABRIC_1D` before opening a mesh over more than one chip, and
+  turn fabric off when the mesh closes. On tt-metal v0.83.0 a two-chip mesh without fabric
+  failed on the first prompt with `Unsupported fabric config`. A single chip needs no fabric.
+
+### Added
+
+- `test/python/test_direct_templates.py` checks the three Generator signatures, the fabric
+  order, and that both templates call the helpers. It runs without hardware.
+
+### Verified
+
+- Both templates ran on a Blackhole p300c (two chips, Llama-3.2-1B-Instruct) against tt-metal
+  v0.83.0 with the `ttnn==0.83.0` wheel and SFPI 7.96.0. The chat answered "The capital of
+  France is Paris." The server answered the same prompt over `/chat`.
+- Not run: tt-metal v0.66 or earlier, on a device. That branch is covered by the unit test only.
+
+## [0.1.44] - 2026-11-25
+
+### Fixed
+
+- **Direct API templates** (`tt-chat-direct.py`, `tt-api-server-direct.py`) crashed on the
+  first prompt with `AttributeError: 'Generator' object has no attribute
+  'decode_forward_text'` on tt-metal v0.67.0 and later. They now call `decode_forward`
+  with the reload flags tt-metal v0.80.0 requires, sample on the host, and import from
+  `models.ttt_compat` on tt-metal v0.82.0 and later.
+
 ## [0.1.42] - 2026-10-30
 
 - Removed the "Teach `tt launch` Your Own Tool" section and its two buttons

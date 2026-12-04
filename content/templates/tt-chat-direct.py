@@ -30,7 +30,7 @@ if not pythonpath:
     sys.exit(1)
 
 # Check if we're in the tt-metal directory
-if not os.path.exists('models/tt_transformers'):
+if not (os.path.exists('models/ttt_compat') or os.path.exists('models/tt_transformers')):
     print("❌ Not running from tt-metal directory")
     print('   Run: cd ~/tt-metal')
     sys.exit(1)
@@ -42,18 +42,105 @@ import torch
 import ttnn
 from loguru import logger
 
-from models.tt_transformers.tt.common import (
-    PagedAttentionConfig,
-    create_tt_model,
-    preprocess_inputs_prefill,
-    sample_host,
-)
-from models.tt_transformers.tt.generator import Generator, SamplingParams, create_submeshes
-from models.tt_transformers.tt.model_config import DecodersPrecision
+import inspect
+from importlib.util import find_spec
+
+# tt-metal PR #62523 (2026-10-30) renamed models.tt_transformers to models.ttt_compat.
+# The old name still imports there but prints a DeprecationWarning; older tt-metal
+# has only the old name.
+if find_spec("models.ttt_compat") is not None:
+    from models.ttt_compat.tt.common import (
+        PagedAttentionConfig,
+        create_tt_model,
+        preprocess_inputs_prefill,
+        sample_host,
+    )
+    from models.ttt_compat.tt.generator import Generator, create_submeshes
+    from models.ttt_compat.tt.model_config import DecodersPrecision
+else:
+    from models.tt_transformers.tt.common import (
+        PagedAttentionConfig,
+        create_tt_model,
+        preprocess_inputs_prefill,
+        sample_host,
+    )
+    from models.tt_transformers.tt.generator import Generator, create_submeshes
+    from models.tt_transformers.tt.model_config import DecodersPrecision
 
 logger.remove()  # Remove default handler
 logger.add(sys.stderr, level="INFO")  # Only show INFO and above
 
+
+
+def decode_step(generator, out_tok, current_pos, page_table, kv_cache):
+    """Run one decode step on the device and return the logits on the host.
+
+    The Generator API changed in tt-metal v0.67.0 (PR #37447):
+
+    * v0.66 and earlier: ``decode_forward_text`` is the text path and ``decode_forward``
+      is the Llama-vision wrapper, so calling ``decode_forward`` with text tokens fails.
+    * v0.67 and later: ``decode_forward`` is the text path and returns
+      ``(logits, log_probs)``. Later releases (PR #51646) added the ``reload_*`` flags,
+      which are required when ``enable_trace=False``.
+
+    We pick the call from what the installed Generator offers, so one template works
+    on both sides of the change. Sampling stays on the host in both branches.
+    """
+    if hasattr(generator, "decode_forward_text"):
+        # tt-metal v0.66 and earlier
+        return generator.decode_forward_text(
+            out_tok,
+            current_pos,
+            enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
+            page_table=page_table,
+            kv_cache=[kv_cache],  # Generator expects a list of kv_caches
+            sampling_params=None,  # Sample on host
+        )
+
+    kwargs = dict(
+        enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
+        page_table=page_table,
+        kv_cache=[kv_cache],  # Generator expects a list of kv_caches
+        sampling_params=None,  # Sample on host
+    )
+    # Pass the reload_* flags only where this release's signature has them.
+    accepted = inspect.signature(generator.decode_forward).parameters
+    for flag, value in (
+        ("reload_inputs", True),  # Required when enable_trace=False
+        ("reload_page_table", False),
+        ("reload_sampling_params", False),
+        ("reset_sampling_state", False),
+    ):
+        if flag in accepted:
+            kwargs[flag] = value
+    logits, _ = generator.decode_forward(out_tok, current_pos, **kwargs)
+    return logits
+
+
+def open_mesh():
+    """Open a mesh over every visible chip, with fabric enabled when there is more than one.
+
+    On tt-metal v0.83 the collective ops used by multi-chip prefill and decode throw
+    ``Unsupported fabric config`` unless a fabric is configured before the mesh opens.
+    FABRIC_1D matches what tt-metal's own ttt_compat tests use. A single chip needs none.
+    Returns ``(mesh_device, fabric_enabled)``; pass both to ``close_mesh``.
+    """
+    num_devices = len(ttnn.get_device_ids())
+    fabric_enabled = num_devices > 1 and hasattr(ttnn, "set_fabric_config")
+    if fabric_enabled:
+        ttnn.set_fabric_config(ttnn.FabricConfig.FABRIC_1D)
+    mesh_device = ttnn.open_mesh_device(
+        ttnn.MeshShape(1, num_devices),
+        dispatch_core_config=ttnn.DispatchCoreConfig(ttnn.DispatchCoreType.WORKER),
+    )
+    return mesh_device, fabric_enabled
+
+
+def close_mesh(mesh_device, fabric_enabled):
+    """Close the mesh, then turn fabric back off if open_mesh turned it on."""
+    ttnn.close_mesh_device(mesh_device)
+    if fabric_enabled:
+        ttnn.set_fabric_config(ttnn.FabricConfig.DISABLED)
 
 def prepare_generator(
     mesh_device,
@@ -143,33 +230,17 @@ def generate_response(
     current_pos = torch.tensor([decoding_pos[0]])
     out_tok = prefilled_token
 
-    # Setup sampling (temperature=0 means greedy/argmax)
-    if temperature == 0.0:
-        device_sampling_params = SamplingParams(temperature=0.0, top_k=-1, top_p=1.0)
-    else:
-        device_sampling_params = None
-
     for iteration in range(max_generated_tokens):
-        # Generate next token
-        logits = generator.decode_forward_text(
-            out_tok,
-            current_pos,
-            enable_trace=False,  # Tracing disabled for simplicity (requires trace region allocation)
-            page_table=page_table,
-            kv_cache=[tt_kv_cache],  # Generator expects a list of kv_caches
-            sampling_params=device_sampling_params,
-        )
+        # Generate next token (see decode_step for the tt-metal version handling)
+        logits = decode_step(generator, out_tok, current_pos, page_table, tt_kv_cache)
 
         # Sample the next token
-        if device_sampling_params is not None:
-            out_tok = logits.unsqueeze(1)
-        else:
-            _, out_tok = sample_host(
-                logits,
-                temperature=temperature,
-                top_p=0.9,
-                on_host=True,
-            )
+        _, out_tok = sample_host(
+            logits,
+            temperature=temperature,
+            top_p=0.9,
+            on_host=True,
+        )
 
         user_tok = out_tok[0].item()
 
@@ -200,10 +271,7 @@ def chat_loop():
     print("After initial load, responses will be much faster!\n")
 
     # Get mesh device (handles N150, N300, T3K, etc.)
-    mesh_device = ttnn.open_mesh_device(
-        ttnn.MeshShape(1, len(ttnn.get_device_ids())),
-        dispatch_core_config=ttnn.DispatchCoreConfig(ttnn.DispatchCoreType.WORKER),
-    )
+    mesh_device, fabric_enabled = open_mesh()
 
     try:
         # Load the model (this is the slow part - only happens once!)
@@ -261,7 +329,7 @@ def chat_loop():
 
     finally:
         # Cleanup
-        ttnn.close_mesh_device(mesh_device)
+        close_mesh(mesh_device, fabric_enabled)
 
 
 def main():
