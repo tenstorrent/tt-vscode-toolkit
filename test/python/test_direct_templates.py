@@ -1,4 +1,4 @@
-"""Hardware-free tests for the two Direct API templates.
+"""Hardware-free tests for the Direct API templates and the two subprocess-based templates.
 
 The templates are single-file scripts that exit at import time unless HF_MODEL and
 PYTHONPATH are set and tt-metal is importable, so we cannot import them. Instead we pull
@@ -13,7 +13,11 @@ Run:  python3 -m unittest discover -s test/python -v
 """
 import ast
 import inspect
+import os
 import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 TEMPLATES = pathlib.Path(__file__).resolve().parents[2] / "content" / "templates"
@@ -153,6 +157,98 @@ class DirectTemplateTests(unittest.TestCase):
                 for fn in (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name != "decode_step"):
                     attrs = {a.attr for a in ast.walk(fn) if isinstance(a, ast.Attribute)}
                     self.assertFalse(attrs & {"decode_forward", "decode_forward_text"}, fn.name)
+
+
+def run_script(name, cwd, env_extra, stdin=""):
+    """Run a template as a script in `cwd` with a minimal environment; return (code, output)."""
+    env = {"PATH": os.environ["PATH"], **env_extra}
+    r = subprocess.run([sys.executable, "-I", str(TEMPLATES / name)], cwd=cwd, env=env,
+                       input=stdin, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+
+
+def fake_tt_metal(root, *demo_dirs):
+    """Make a directory that looks like a tt-metal checkout with the given demo parents."""
+    for d in demo_dirs:
+        demo = pathlib.Path(root) / "models" / d / "demo"
+        demo.mkdir(parents=True)
+        (demo / "simple_text_demo.py").write_text("")
+    return root
+
+
+class SubprocessTemplateTests(unittest.TestCase):
+    """tt-chat.py and tt-api-server.py shell out to pytest on tt-metal's demo.
+
+    They must find the demo under models/ttt_compat (v0.82.0 and later, where
+    models/tt_transformers is only an import shim) or models/tt_transformers (older), and
+    they must ask for HF_MODEL, which the demo requires. LLAMA_DIR is ignored by tt-metal.
+    """
+
+    CHAT = "tt-chat.py"
+    SERVER = "tt-api-server.py"
+
+    @staticmethod
+    def has_flask():
+        return subprocess.run([sys.executable, "-I", "-c", "import flask"], capture_output=True).returncode == 0
+
+    def scripts(self):
+        # The server stops on a missing Flask before it looks at anything else.
+        return [self.CHAT] + ([self.SERVER] if self.has_flask() else [])
+
+    def test_find_demo_prefers_ttt_compat_then_falls_back(self):
+        for name in (self.CHAT, self.SERVER):
+            tree = ast.parse((TEMPLATES / name).read_text())
+            consts = next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "DEMO_CANDIDATES")
+            scope = {"os": os}
+            exec(compile(ast.Module(body=[consts, next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "find_demo")], type_ignores=[]), name, "exec"), scope)
+            cases = [(("ttt_compat", "tt_transformers"), "ttt_compat"), (("ttt_compat",), "ttt_compat"),
+                     (("tt_transformers",), "tt_transformers"), ((), None)]
+            for dirs, expected in cases:
+                with self.subTest(template=name, dirs=dirs), tempfile.TemporaryDirectory() as root:
+                    fake_tt_metal(root, *dirs)
+                    old = os.getcwd(); os.chdir(root)
+                    try:
+                        found = scope["find_demo"]()
+                    finally:
+                        os.chdir(old)
+                    self.assertEqual(found, None if expected is None else f"models/{expected}/demo/simple_text_demo.py")
+
+    def test_missing_hf_model_is_reported_even_when_llama_dir_is_set(self):
+        for name in self.scripts():
+            with self.subTest(template=name), tempfile.TemporaryDirectory() as root:
+                fake_tt_metal(root, "ttt_compat")
+                code, out = run_script(name, root, {"PYTHONPATH": root, "LLAMA_DIR": "/somewhere"}, "exit\n")
+                self.assertIn("HF_MODEL", out)
+                self.assertNotIn("LLAMA_DIR", out)
+                if name == self.SERVER:
+                    self.assertEqual(code, 1)
+
+    def test_v0_83_layout_passes_the_directory_check(self):
+        """A checkout with only models/ttt_compat/demo (v0.83.0) must not be rejected."""
+        for name in self.scripts():
+            with self.subTest(template=name), tempfile.TemporaryDirectory() as root:
+                fake_tt_metal(root, "ttt_compat")
+                env = {"PYTHONPATH": root, "HF_MODEL": "org/some-model"}
+                if name == self.SERVER:
+                    # The server would start listening; --help exits after argument parsing,
+                    # which is after the environment checks.
+                    env_cmd = subprocess.run([sys.executable, "-I", str(TEMPLATES / name), "--help"], cwd=root,
+                                             env={"PATH": os.environ["PATH"], **env}, capture_output=True, text=True, timeout=60)
+                    self.assertNotIn("Not running from tt-metal directory", env_cmd.stdout + env_cmd.stderr)
+                else:
+                    code, out = run_script(name, root, env, "exit\n")
+                    self.assertNotIn("Not running from tt-metal directory", out)
+                    self.assertIn("Environment configured correctly", out)
+
+    def test_old_layout_still_passes_and_empty_checkout_is_rejected(self):
+        for name in (self.CHAT,):
+            with self.subTest(layout="tt_transformers only"), tempfile.TemporaryDirectory() as root:
+                fake_tt_metal(root, "tt_transformers")
+                _, out = run_script(name, root, {"PYTHONPATH": root, "HF_MODEL": "org/m"}, "exit\n")
+                self.assertIn("Environment configured correctly", out)
+            with self.subTest(layout="empty"), tempfile.TemporaryDirectory() as root:
+                _, out = run_script(name, root, {"PYTHONPATH": root, "HF_MODEL": "org/m"}, "exit\n")
+                self.assertIn("Not running from tt-metal directory", out)
 
 
 if __name__ == "__main__":
