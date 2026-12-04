@@ -21,7 +21,7 @@ supportedHardware:
 status: draft
 note: >-
   ttml (tt-train) builds and trains from source on Blackhole p300c; verified on
-  2026-07-08 (tt-metal v0.73) and again on 2026-11-24 (tt-metal v0.82.0) — see the build-tt-metal lesson plus the
+  2026-07-08 (tt-metal v0.73) again on 2026-11-24 (tt-metal v0.82.0) and on 2026-12-03 (v0.83.0) — see the build-tt-metal lesson plus the
   "Install tt-train" command for the verified recipe. This lesson is being
   re-authored around that verified workflow.
 validatedOn: []
@@ -323,17 +323,17 @@ training_config:
 | `type` | What it is |
 |---|---|
 | `AdamW` | Fused AdamW, bf16 state, single kernel per step. Default and recommended |
-| `AdamWFullPrecision` | fp32 master weights/state, casts to bf16 for the forward pass — use if bf16 accumulation causes instability. Removed in tt-metal releases after v0.82.0 (see the note below the table) |
+| `AdamWFullPrecision` | fp32 master weights/state, casts to bf16 for the forward pass — use if bf16 accumulation causes instability. Removed in v0.83.0 (see the note below the table) |
 | `MorehAdamW` | AdamW via the Moreh team's `ttnn::moreh_adamw` kernel |
 | `AdamWComposite` | AdamW built from individual TTNN ops (no custom kernel); supports Kahan summation |
 | `SGD` / `SGDComposite` | Fused or composite SGD |
 | `NoOp` | No parameter updates — useful for debugging a forward/backward pass in isolation |
 
 tenstorrent/tt-metal#62083 (merged 2026-11-03) removes `AdamWFullPrecision`. v0.82.0 predates
-that change and still supports `type: AdamWFullPrecision`, so use it there. The removal first
-appears in the v0.83.0 development builds. From the first release that includes it, fused
-`AdamW` keeps the fp32 master weights in the parameters themselves, and `type: AdamWFullPrecision`
-stops with an unknown-optimizer error. On those builds use this instead:
+that change and still supports `type: AdamWFullPrecision`, so use it there. **v0.83.0 includes the
+change.** On v0.83.0, fused `AdamW` keeps the fp32 master weights in the parameters themselves,
+and `type: AdamWFullPrecision` stops with `RuntimeError: Unknown optimizer type:
+AdamWFullPrecision` (checked on a p300c, 2026-12-03). On v0.83.0 use this instead:
 
 ```yaml
 training_config:

@@ -54,6 +54,8 @@ Peak TFLOPS scaled exactly N×: 148.5 → 297 → 594. Loss decreased at every c
 
 So the custom `[1,4]` ring descriptor from the v0.73 run is no longer needed on v0.82.0. You still need the shipped `p300` descriptor for a 2-chip run on a box where the process can see all four chips. "Visible" here means the chips your process can open: a `gozer` lease or `TT_VISIBLE_DEVICES` limits that.
 
+**On tt-metal v0.83.0 we repeated only the 2-chip run (2026-12-03).** A process that could see one board's two chips opened a `[1,2]` mesh with `TT_MESH_GRAPH_DESC_PATH` unset and trained the char-level Llama config at about 557,000 tokens/s (batch 128, 60 steps, loss 3.43 at step 10 to 2.56 at step 60). That is a different model from the table above, so the number does not compare with it. We did not rerun the 4-chip case or the all-four-chips-visible case on v0.83.0, because another job held the other board.
+
 A firmware-bundle mismatch (19.11.0 installed vs. 19.5.0 last fully tested for Blackhole) showed up as a warning during this testing and was a suspect for a while — it turned out to be a red herring; the MGD was the actual root cause.
 
 So what follows is **both**: the documented `tt-train` pattern for n300, T3000 (also called LoudBox), and Galaxy — read from `tt-metal/tt-train/configs/README.md` and the actual YAML configs shipped in `tt-metal/tt-train/configs/training_configs/` — **and** the QB2-specific mesh descriptor notes and measured scaling above, verified end to end on Blackhole p300c hardware. If you hit something different on your own n300+ or QB2 hardware, the community would benefit from your results — file them against this lesson.

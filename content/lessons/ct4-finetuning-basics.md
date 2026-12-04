@@ -255,6 +255,8 @@ Resuming worked cleanly: `train.py` printed `ct4_shakespeare_final.pkl @ step 30
 
 There is no jump. The loss continues from where the first run stopped and keeps easing down. The 500 extra steps took 36.2 seconds, the same ~70 to 75 ms/step as Run 1.
 
+**v0.83.0 behaves the same way.** We trained 100 steps with a prefix, then resumed with no `--fresh` and `--max-steps 150` (2026-12-03). The trainer found the latest checkpoint by itself, the loss went from 2.219 at step 100 to 2.266 at step 101, and the run ended at 1.922. The old flags `--num_epochs`, `--clip_grad_norm` and `--model_save_path` still ran on v0.83.0 and printed a deprecation warning each. Inference with `--model-path` and `--prompt` also ran.
+
 **This changed between tt-metal releases.** On v0.73 this same resume jumped from a loss of 1.406 to over 3.0 and had not recovered 500 steps later, because that trainer's checkpoint held only the model's weights. AdamW's momentum and variance were recreated from zero, and the first steps overshot. On v0.82.0 the checkpoint also stores the optimizer state. The checkpoint's manifest has a `model` group and an `optimizer` group, and `--resume` restores both.
 
 We checked this more strictly on a second run. We trained a nano Llama model for 1500 steps with a fixed seed and saved a checkpoint at step 1000. Resuming from that checkpoint produced the same loss, to six decimals, as the uninterrupted run for steps 1001 to 1019 (for example 0.953125, 0.968750, 0.972656). Resuming restores the random-number generator state as well as the optimizer.

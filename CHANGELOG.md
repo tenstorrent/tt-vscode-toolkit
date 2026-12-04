@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.1.43] - 2026-11-24
+## [0.1.44] - 2026-12-03
 
-### Training track moved to tt-metal v0.82.0 (the latest stable release)
+### Training track moved to tt-metal v0.82.0 (the latest stable release at the start) and checked on v0.83.0
 
 Re-validated on a Blackhole p300c: a fresh v0.82.0 build with tt-train, the `ct4`, `ct5` and
 `ct8` runs, the `lfs-05` frozen-norm check, and the launcher. Closes #58.
+
+v0.83.0 was then built the same way and rerun: the 20-step smoke run, the three-optimizer
+comparison (same result: 13 of 13 gammas frozen with the shipped config, 0 of 13 with stochastic
+rounding or `master_dtype: float32`), `--resume`, inference, the deprecated flags and a 2-chip DDP
+run. v0.83.0 has no `AdamWFullPrecision` (`Unknown optimizer type`), so `ct3` and `lfs-05` now name
+v0.83.0 as the release that needs `precision.master_dtype`. Not rerun on v0.83.0: `ct8`, 4-chip
+DDP, and 2-chip DDP with all four chips visible.
 
 - **Trainer script**: `train_nanogpt.py` no longer exists upstream (removed in tt-metal #45599).
   The lessons, templates, `llms.txt` and the lesson registry now use
@@ -24,7 +31,7 @@ Re-validated on a Blackhole p300c: a fresh v0.82.0 build with tt-train, the `ct4
   `--epochs` and `--max-grad-norm`. The shipped Shakespeare configs no longer set `num_epochs`.
 - **Data path**: `shakespeare.txt` lives at `$TT_METAL_HOME/data/`, not `tt-train/data/`.
 - **Optimizer (#58)**: `AdamWFullPrecision` is still the working form on v0.82.0. tt-metal
-  #62083 (merged 2026-11-03, first in v0.83.0 development builds) removes it in favour of
+  #62083 (merged 2026-11-03, first in v0.83.0) removes it in favour of
   `training_config.precision.master_dtype: float32` on fused `AdamW`. `lfs-05` and `ct3` show
   both and say which release each applies to.
 - **Resume**: on v0.82.0 `--resume` restores the optimizer and RNG state, so the loss spike

@@ -4,7 +4,10 @@
 TT-Native" arc uses for Lab 5's real on-device training. **It is source-only —
 there is no pip wheel or `.deb`.** This recipe was verified end-to-end twice on
 a Blackhole p300c: on **2026-07-08 against tt-metal v0.73**, and on
-**2026-11-24 against tt-metal v0.82.0** (the latest stable release at that date).
+**2026-11-24 against tt-metal v0.82.0**, and again on **2026-12-03 against v0.83.0**, which
+built with the same one-pass recipe (`build_metal.sh --build-tt-train`, then `create_venv.sh`).
+Run `create_venv.sh --env-dir <dir>` to keep an existing `python_env`: the script stops
+rather than overwrite one without `--force`.
 After building, the canonical `train.py` ran a real forward + backward + AdamW loop
 on-device for the **modern Llama-3 stack** (`--config
 training_shakespeare_nanollama3_char.yaml`, `model_type: llama` — RoPE +

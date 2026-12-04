@@ -289,7 +289,9 @@ labs' honest-flag sections). Every step after that ran in about **59 ms**, at
 roughly **18.3 TFLOPS** and **~12.3% model FLOPS utilization (MFU)**. All 20
 steps, compile included, finished in **29.2 seconds**, and the process exited
 **0**. (On tt-metal v0.73 the same run took ~65 ms/step at 16.5 TFLOPS, and
-step 1 took 12.3 seconds.)
+step 1 took 12.3 seconds. On tt-metal v0.83.0, rebuilt and rerun on 2026-12-03, the
+losses were the same (4.8438 at step 1, 3.2344 at step 20), step 1 took 20.4 seconds
+on a cold cache, and later steps ran in about 57 ms at 18.9 TFLOPS.)
 
 **The general rule underneath that first-step number, worth carrying past
 this lab:** the first time any op runs against a new tensor shape, the
@@ -480,13 +482,12 @@ entirely. On tt-metal v0.82.0, select the full-precision optimizer by name:
 exactly like `AdamW`. Its config takes no `stochastic_rounding` key. It does
 not need one, because the master copy of each parameter is fp32.
 
-**Newer tt-metal.** tenstorrent/tt-metal#62083 (merged 2026-11-03) removes
+**tt-metal v0.83.0.** tenstorrent/tt-metal#62083 (merged 2026-11-03) removes
 `AdamWFullPrecision`. v0.82.0 predates that change and still supports it, so
-the run above is correct as written. The removal first appears in the v0.83.0
-development builds. From the first release that includes it, fused `AdamW`
-keeps the fp32 master weights in the parameters themselves, and a type of
-`AdamWFullPrecision` stops with an unknown-optimizer error. On those builds
-use this instead, with the same optimizer keys:
+the run above is correct as written there. v0.83.0 includes the change: fused
+`AdamW` keeps the fp32 master weights in the parameters themselves, and a type
+of `AdamWFullPrecision` stops with `RuntimeError: Unknown optimizer type:
+AdamWFullPrecision`. On v0.83.0 use this instead, with the same optimizer keys:
 
 ```yaml
 training_config:
@@ -504,6 +505,16 @@ training_config:
 
 `stochastic_rounding` still exists on `AdamW`, but it applies to bf16
 parameters only, so fp32 master weights do not need it.
+
+**We repeated the comparison on v0.83.0** (2026-12-03, same config, 1,500 steps
+each, one p300c chip). The shipped config froze 13 of 13 gammas again (mean
+loss over the last 100 steps 0.749). `stochastic_rounding: true` left 0 of 13
+frozen (gamma sd 0.018 to 0.051, loss 0.620), and `precision.master_dtype:
+float32` left 0 of 13 frozen (sd 0.009 to 0.037, loss 0.616). The shipped
+config is still the one that freezes the norms. A v0.83.0 checkpoint is a
+header record followed by one pickled tensor per parameter, so reading the
+gammas back needs the manifest order (`manifest["model"]["named_parameters"]`)
+and `tt-train/sources/examples/train` on `PYTHONPATH`.
 
 **How to check that your own run didn't hit this.** Not by reading the loss —
 the loss is a liar here. Load a checkpoint and look at parameter statistics:
