@@ -29,7 +29,10 @@ def register_tt_models():
     - Hardware-aware optimizations
     - Direct DRAM access patterns
 
-    Models are imported from: TT_METAL_HOME/models/tt_transformers/tt/generator_vllm.py
+    Models are imported from: TT_METAL_HOME/models/ttt_compat/tt/generator_vllm.py
+    (models/tt_transformers/tt/generator_vllm.py before tt-metal v0.82.0). The
+    "models.tt_transformers...:Class" strings below still resolve on v0.82.0 and later,
+    because that package aliases its imports to models.ttt_compat.
 
     Why this is needed:
     - vLLM doesn't automatically discover custom hardware implementations

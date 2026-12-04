@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.48] - 2026-12-03
+
+### Fixed
+
+- `monkeypatch-ttnn` lesson: the example that captures a tracked diff used `git diff models/tt_transformers`.
+  On tt-metal v0.82.0 and later that directory is an import shim with no files, so the diff is empty. The
+  example now uses `models/ttt_compat` and says which version each name belongs to.
+- `ct7-architecture-basics` lesson: the citation for the attention-head divisibility asserts pointed at
+  `models/tt_transformers/tt/model_config.py:687-691`. It now cites `models/ttt_compat/tt/model_config.py:856-869`
+  and `attention.py:270-271` as of tt-metal v0.83.0, and mentions the opt-in `SUPPORTS_KV_REPLICATION`.
+- `start-vllm-server.py` docstring names the `ttt_compat` path. The `models.tt_transformers...:Class` strings
+  in the script are unchanged, because that package aliases its imports to `models.ttt_compat`.
+- Direct API templates: replaced a comment that cited a tt-metal PR number and date I could not verify.
+
+### Changed
+
+- README release highlights now show v0.1.47 and v0.1.46. They still said v0.1.18.
+
+### Not changed, on purpose
+
+- No `minTTMetalVersion` or `recommended_metal_version` values in the lesson registry. No lesson links to the
+  four templates, so these changes do not show that any lesson works on v0.83.0.
+- `bounty-program` (status `draft`) still uses `models/tt_transformers/...` paths. Four paths it cites do not
+  exist under either name in v0.83.0 (`requirements.txt`, `tests/test_accuracy.py`, `tests/test_perf.py`,
+  `tt/llama_transformer.py`). It needs a content refresh, not a rename.
+
 ## [0.1.47] - 2026-12-03
 
 ### Changed

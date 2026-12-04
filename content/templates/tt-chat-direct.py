@@ -45,9 +45,9 @@ from loguru import logger
 import inspect
 from importlib.util import find_spec
 
-# tt-metal PR #62523 (2026-10-30) renamed models.tt_transformers to models.ttt_compat.
-# The old name still imports there but prints a DeprecationWarning; older tt-metal
-# has only the old name.
+# models.tt_transformers was renamed models.ttt_compat (the v0.82.0 and v0.83.0 trees have the
+# new name). The old name still imports as an alias, but models/tt_transformers/ is then
+# empty on disk. Older tt-metal has only the old name.
 if find_spec("models.ttt_compat") is not None:
     from models.ttt_compat.tt.common import (
         PagedAttentionConfig,

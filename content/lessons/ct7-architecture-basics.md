@@ -123,12 +123,14 @@ Full derivation — Q·Kᵀ, scaling, causal masking, softmax, the GQA head-shar
 
 > **`num_groups` quietly decides which hardware you can serve on.** This is the one place in this tour where an architecture choice reaches all the way into deployment, so it's worth knowing before you pick a number rather than after.
 >
-> To split attention across a multi-chip mesh, the serving stack shards by head — which means both the query heads and the KV heads have to divide evenly by the number of mesh columns. `tt_transformers` asserts exactly that (`models/tt_transformers/tt/model_config.py:687-691`, re-asserted in `attention.py:234-237`):
+> To split attention across a multi-chip mesh, the serving stack shards by head — which means both the query heads and the KV heads have to divide evenly by the number of mesh columns. tt-metal's text-model code asserts exactly that (`models/ttt_compat/tt/model_config.py:856-869`, re-asserted in `attention.py:270-271`, as of tt-metal v0.83.0; the directory was `models/tt_transformers` before v0.82.0):
 >
 > ```python
 > assert n_heads % cluster_shape[1] == 0
 > assert n_kv_heads % cluster_shape[1] == 0   # <- the one that bites
 > ```
+>
+> A model class can opt in to replicating a KV head across devices (`SUPPORTS_KV_REPLICATION`, off by default), which only needs the column count to be a multiple of `n_kv_heads`. Without that opt-in the asserts above apply.
 >
 > `num_heads` is usually a friendly power of two. **`num_groups` often isn't** — and it's the smaller number, so it constrains harder. The companion project [tt-nanollama3](https://github.com/tsingletaryTT/tt-nanollama3) chose `num_groups: 3`, a perfectly reasonable 2:1 sharing ratio against 6 query heads. The consequence:
 >
